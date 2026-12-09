@@ -266,6 +266,40 @@ class TestExtractBoundaries:
         boundaries = _extract_boundaries(pdf, skip_pages=set())
         assert boundaries == []
 
+    def test_numbers_left_of_the_template_are_found(self) -> None:
+        """9990_s25_42: an A4 paper with its numbers at x49.6 and its "(a)"
+        at x72.3, 20pt left of the template."""
+        doc = scan_document(_make_pdf_bytes([
+            [],
+            [
+                (49.6, 170.0, "1"), (72.3, 170.0, "In the key study"),
+                (72.3, 210.0, "(a)"), (72.3, 240.0, "(b)"),
+                (49.6, 300.0, "2"), (72.3, 300.0, "Obsessive"),
+                (72.3, 340.0, "(a)"),
+                (49.6, 480.0, "3"), (72.3, 480.0, "The study"),
+            ],
+        ], width=595, height=842))
+
+        mains = [b for b in doc.boundaries if b.kind == _BoundaryKind.MAIN]
+        subs = [b for b in doc.boundaries if b.kind == _BoundaryKind.SUB]
+        assert [b.question_num for b in mains] == [1, 2, 3]
+        assert len(subs) == 3
+        assert doc.number_x == pytest.approx(49.6, abs=1)
+
+    def test_axis_ticks_do_not_move_the_column(self) -> None:
+        """9702_s24_22: a graph's readable tick labels open their lines too,
+        right of the template, and outnumber the questions."""
+        doc = scan_document(_make_pdf_bytes([
+            [],
+            [(72.4, 70.0, "1"), (94.0, 70.0, "A ball")]
+            + [(153.4, 100.0 + 27 * i, str(45 - 5 * i)) for i in range(8)],
+            [(72.4, 70.0, "2"), (94.0, 70.0, "A wire")],
+        ]))
+
+        mains = [b for b in doc.boundaries if b.kind == _BoundaryKind.MAIN]
+        assert [b.question_num for b in mains] == [1, 2]
+        assert doc.number_x == pytest.approx(72.4)
+
 
 class TestBuildCharMapping:
     def test_catches_page_number_with_tall_header(self) -> None:

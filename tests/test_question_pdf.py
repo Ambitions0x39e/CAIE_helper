@@ -827,7 +827,7 @@ def _fake_three_question_scan(monkeypatch: pytest.MonkeyPatch) -> None:
 
     doc = SimpleNamespace(
         boundaries=[SimpleNamespace(question_num=n) for n in (1, 2, 3)],
-        main_count=3, top_margin=45.0, footer_y=740.0,
+        main_count=3, number_x=72.4, top_margin=45.0, footer_y=740.0,
     )
     regions = [
         QuestionRegion(question_id=f"Q{n}", clips=[

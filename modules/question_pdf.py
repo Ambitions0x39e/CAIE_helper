@@ -209,7 +209,7 @@ def crops_for_paper(
     targets = list(wanted) if wanted is not None else every
     by_id = {region.question_id: region for region in regions}
     layouts = _read_layouts(qp_path)
-    column = document_column(layouts)
+    column = (max(0.0, doc.number_x - _PAD), document_column(layouts)[1])
 
     crops: list[QuestionCrop] = []
     missing: list[str] = []

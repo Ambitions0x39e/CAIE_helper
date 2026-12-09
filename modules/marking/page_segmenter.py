@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import io
 import re
+from collections import Counter
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -550,6 +551,45 @@ def _decode_question_num(
     return int(result) if result.isdigit() else None
 
 
+def _number_column(
+    pages: list[_SegPage], skip: set[int], template_x: float,
+) -> float:
+    """Where this paper's main question numbers start.
+
+    The template is right for nearly every paper, but not all: 9990_s25_42
+    (A4) prints its numbers at x49.6 and its "(a)" at x72.3, 20pt left of the
+    template, so not one number was a candidate and question 1 ran to the end
+    of the paper. A readable number that opens a line left of the template is
+    a question number, and where most of them sit is the column.
+
+    Only left of it: right of the template, readable numbers that open a line
+    are a graph's axis ticks or a table's first column (9702_s24_22's "45 40
+    35…"), and they outnumber the questions. A CID paper has no readable
+    digits and keeps the template.
+    """
+    hits: list[int] = []
+    for pg_idx, page in enumerate(pages):
+        if pg_idx in skip:
+            continue
+        line_left: dict[float, float] = {}
+        for w in page.words:
+            if w.text.strip():
+                y = round(w.top, 1)
+                line_left[y] = min(line_left.get(y, w.x0), w.x0)
+        for w in page.words:
+            text = w.text.strip()
+            if (
+                len(text) <= 2 and _is_ascii_digit_str(text)
+                and w.x0 < template_x - _X_TOLERANCE
+                and w.x0 == line_left[round(w.top, 1)]
+            ):
+                hits.append(round(w.x0))
+    if not hits:
+        return template_x
+    column, count = Counter(hits).most_common(1)[0]
+    return float(column) if count >= 2 else template_x
+
+
 # ── Boundary detection ────────────────────────────────────────────
 
 def _extract_boundaries(
@@ -563,11 +603,12 @@ def _extract_boundaries(
 
     fmt = _detect_format(pages[0])
     params = _FORMAT_PARAMS[fmt]
-    lx = params["left_margin_x"]
-    sqx = params["sub_q_x"]
-    ssqx = params["subsub_q_x"]
     footer_y = params["footer_y"]
     skip = skip_pages or set()
+    lx = _number_column(pages, skip, params["left_margin_x"])
+    shift = lx - params["left_margin_x"]
+    sqx = params["sub_q_x"] + shift
+    ssqx = params["subsub_q_x"] + shift
 
     char_map = _build_char_mapping(pages)
 
@@ -1263,6 +1304,8 @@ class ScannedDocument:
 
     pages: list[_SegPage]
     boundaries: list[_Boundary]
+    #: Where the main question numbers start: see :func:`_number_column`.
+    number_x: float
     footer_y: float
     top_margin: float
     last_content_page: int
@@ -1310,6 +1353,9 @@ def scan_document(
     return ScannedDocument(
         pages=pages,
         boundaries=boundaries,
+        number_x=_number_column(
+            pages, skip_pages, params["left_margin_x"],
+        ),
         footer_y=params["footer_y"],
         top_margin=params["top_margin"],
         last_content_page=_find_last_content_page(
