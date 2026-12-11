@@ -28,6 +28,7 @@ from pdfminer.high_level import extract_pages
 from pdfminer.layout import LTChar, LTContainer, LTCurve, LTImage
 from pydantic import BaseModel, ValidationError
 
+from core.errors import describe
 from core.gt_parser import _decode
 from core.settings import app_settings
 from modules.marking.page_segmenter import PageClip
@@ -494,7 +495,7 @@ def list_questions(
         questions = _load_map(qp_path, ms_path, cache_dir)
     except Exception as exc:  # noqa: BLE001 — a bad PDF is a message, not a crash
         _log.exception("list_questions failed for %s", qp_path)
-        return QuestionList(success=False, error=str(exc))
+        return QuestionList(success=False, error=describe(exc))
     if not questions:
         return QuestionList(success=False, error="这份卷子切不出题目")
     return QuestionList(
@@ -519,4 +520,4 @@ def question_images(
         )
     except Exception as exc:  # noqa: BLE001 — a bad PDF is a message, not a crash
         _log.exception("question_images failed for %s %s", qp_path, question_id)
-        return QuestionImages(success=False, error=str(exc))
+        return QuestionImages(success=False, error=describe(exc))

@@ -101,4 +101,4 @@ class TestSubmitScore:
             paper_id="0000_s24_qp_99", score_raw=1, score_total=50,
         ))
         assert not result.success
-        assert "not found" in (result.error or "")
+        assert "库里没有" in (result.error or "")

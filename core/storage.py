@@ -164,9 +164,7 @@ class CSVStore:
         """Append a single validated record to the CSV."""
         existing = self.load_all()
         if any(r.paper_id == record.paper_id for r in existing):
-            raise ValueError(
-                f"paper_id '{record.paper_id}' already exists in the store"
-            )
+            raise ValueError(f"{record.paper_id} 已经在库里了")
         existing.append(record)
         self.save_all(existing)
 

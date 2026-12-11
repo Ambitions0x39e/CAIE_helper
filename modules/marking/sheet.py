@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel
 
+from core.errors import describe
 from modules.marking.grader import (
     QuestionResult,
     grade_question,
@@ -180,7 +181,7 @@ def grade_sheet(
             _log.exception("grading failed on %s %s", item.paper_id, qid)
             result = None
             failure = QuestionFailure(
-                question=qid, error=str(exc), paper_id=item.paper_id,
+                question=qid, error=describe(exc), paper_id=item.paper_id,
             )
 
         with progress_lock:

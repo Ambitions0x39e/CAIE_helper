@@ -88,9 +88,7 @@ class _RecordingStore:
 
     def append(self, record: PaperRecord) -> None:
         if record.paper_id in self._ids:
-            raise ValueError(
-                f"paper_id '{record.paper_id}' already exists in the store"
-            )
+            raise ValueError(f"{record.paper_id} 已经在库里了")
         self._ids.add(record.paper_id)
         self.appended.append(record)
 
@@ -188,7 +186,7 @@ def test_broken_insert_fetch_is_reported_not_fatal(
     assert result.success
     assert result.insert_path is None
     assert result.insert_error is not None
-    assert "connection reset" in result.insert_error
+    assert "连不上" in result.insert_error
     assert len(store.appended) == 1
 
 
@@ -219,7 +217,7 @@ def test_missing_qp_fails_and_skips_the_rest(
     result = downloader.download(DownloadRequest(paper_id=_QP), insert=True)
 
     assert not result.success
-    assert result.error and "404" in result.error
+    assert result.error and "上没有" in result.error
     assert recorder.fetched_stems() == [_QP]
     assert store.appended == []
 
@@ -248,7 +246,7 @@ def test_duplicate_paper_id_fails(
     result = downloader.download(DownloadRequest(paper_id=_QP), insert=True)
 
     assert not result.success
-    assert result.error and "already exists" in result.error
+    assert result.error and "已经在库里了" in result.error
 
 
 def test_gt_id_is_rejected_without_touching_the_network(

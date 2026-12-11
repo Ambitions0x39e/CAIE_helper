@@ -3,10 +3,12 @@ from __future__ import annotations
 import re
 from pathlib import Path
 from typing import Final, Literal
+from urllib.parse import urlparse
 
 import requests
-from pydantic import BaseModel, field_validator, model_validator
+from pydantic import BaseModel, ValidationError, field_validator, model_validator
 
+from core.errors import describe
 from core.models import PaperRecord
 from core.settings import app_settings
 from core.storage import CSVStore
@@ -52,8 +54,7 @@ class DownloadRequest(BaseModel):
         gt_format = re.fullmatch(r"[a-zA-Z0-9]+_[a-zA-Z0-9]+_gt", v)
         if not standard and not gt_format:
             raise ValueError(
-                f"paper_id must match '<subject>_<session>_<component>_<variant>' "
-                f"or '<subject>_<session>_gt', got: {v!r}"
+                f"卷号 {v!r} 格式不对，应该像 9701_s25_qp_11 或 9701_s25_gt"
             )
         return v
 
@@ -246,8 +247,10 @@ class PaperDownloader:
         """
         try:
             request = DownloadRequest(paper_id=paper_id)
-        except Exception as exc:  # noqa: BLE001
-            return DownloadResult(success=False, paper_id=paper_id, error=str(exc))
+        except ValidationError as exc:
+            return DownloadResult(
+                success=False, paper_id=paper_id, error=describe(exc),
+            )
 
         try:
             ms_path = self._fetch_pdf(request.ms_url, request.ms_id)
@@ -341,25 +344,22 @@ class PaperDownloader:
         try:
             response = requests.get(url, stream=True, timeout=_REQUEST_TIMEOUT)
         except requests.RequestException as exc:
-            raise _DownloadError(f"Network error fetching {url!r}: {exc}") from exc
+            raise _DownloadError(describe(exc)) from exc
 
+        host = urlparse(url).hostname
         if response.status_code == 404:
             raise _DownloadError(
-                f"404 Not Found — check the paper ID and base URL are correct: {url!r}",
-                missing=True,
+                f"{host} 上没有 {filename_stem}，检查卷号是否写对", missing=True,
             )
 
         if not response.ok:
             raise _DownloadError(
-                f"HTTP {response.status_code} when fetching {url!r}"
+                f"下载 {filename_stem} 失败：{host} 返回 HTTP {response.status_code}"
             )
 
         content_type = response.headers.get("Content-Type", "")
         if "pdf" not in content_type.lower() and not url.endswith(".pdf"):
-            raise _DownloadError(
-                f"Unexpected content type {content_type!r} for {url!r}. "
-                "Expected a PDF file."
-            )
+            raise _DownloadError(f"{host} 返回的 {filename_stem} 不是 PDF")
 
         dest: Path = (dest_dir or self._pdfs_dir) / f"{filename_stem}.pdf"
         with dest.open("wb") as fh:
@@ -554,15 +554,15 @@ def _fetch_renum(subject: str, year: str, season: str) -> list[object]:
             timeout=_REQUEST_TIMEOUT,
         )
     except requests.RequestException as exc:
-        raise _DownloadError(f"网络错误: {exc}") from exc
+        raise _DownloadError(describe(exc)) from exc
 
     if not response.ok:
-        raise _DownloadError(f"HTTP {response.status_code} — 查询接口无响应")
+        raise _DownloadError(f"查询接口返回 HTTP {response.status_code}")
 
     try:
         payload = response.json()
     except ValueError as exc:
-        raise _DownloadError(f"查询接口返回的不是合法 JSON: {exc}") from exc
+        raise _DownloadError("查询接口返回的数据读不了") from exc
 
     if not isinstance(payload, dict):
         raise _DownloadError("查询接口返回了意料之外的结构")

@@ -419,7 +419,7 @@ def test_check_returns_failure_on_request_timeout(
     assert result.success is False
     assert result.update_available is False
     assert result.error is not None
-    assert "timed out" in result.error
+    assert "超时" in result.error
 
 
 def test_check_returns_failure_on_connection_error(
@@ -606,7 +606,7 @@ def test_download_returns_failure_on_network_error(
     assert result.success is False
     assert result.local_path is None
     assert result.error is not None
-    assert "read timed out" in result.error
+    assert "超时" in result.error
 
 
 def test_download_returns_failure_on_http_error_status(

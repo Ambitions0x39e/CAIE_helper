@@ -46,6 +46,7 @@ from xml.etree import ElementTree
 import requests
 from pydantic import BaseModel
 
+from core.errors import describe
 from core.settings import app_settings
 
 _REPO: Final[str] = "Ambitions0x39e/CAIE_helper"
@@ -235,7 +236,7 @@ class AppUpdater:
         if current is None:
             return UpdateCheckResult(
                 success=False,
-                error=f"Cannot read local version: {self._current_version!r}",
+                error=f"读不了当前版本号：{self._current_version!r}",
             )
 
         try:
@@ -399,7 +400,7 @@ class AppUpdater:
                     )
         except OSError as exc:
             return UpdateInstallResult(
-                success=False, error=f"Could not start installer: {exc}",
+                success=False, error=f"启动安装程序失败：{describe(exc)}",
             )
 
         return UpdateInstallResult(success=True)
@@ -466,11 +467,11 @@ class AppUpdater:
                 allow_redirects=False,
             )
         except requests.RequestException as exc:
-            raise _UpdateError(f"Network error contacting GitHub: {exc}") from exc
+            raise _UpdateError(describe(exc)) from exc
 
         if not response.is_redirect:
             raise _UpdateError(
-                f"HTTP {response.status_code} from the GitHub releases page"
+                f"GitHub 发布页返回 HTTP {response.status_code}"
             )
         # A repo with no release redirects to /releases, which names no tag;
         # check() reports the empty tag.
@@ -506,18 +507,16 @@ class AppUpdater:
         try:
             self._updates_dir.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
-            raise _UpdateError(
-                f"Cannot create {self._updates_dir}: {exc}"
-            ) from exc
+            raise _UpdateError(describe(exc)) from exc
 
         try:
             response = requests.get(url, stream=True, timeout=_REQUEST_TIMEOUT)
         except requests.RequestException as exc:
-            raise _UpdateError(f"Network error downloading {url!r}: {exc}") from exc
+            raise _UpdateError(describe(exc)) from exc
 
         if not response.ok:
             raise _UpdateError(
-                f"HTTP {response.status_code} when downloading {url!r}"
+                f"下载安装包失败：HTTP {response.status_code}"
             )
 
         total = _content_length(response)
@@ -549,7 +548,7 @@ class AppUpdater:
                     ))
                     window_at, window_bytes = now, downloaded
         except OSError as exc:
-            raise _UpdateError(f"Cannot write {dest}: {exc}") from exc
+            raise _UpdateError(describe(exc)) from exc
 
         # However the throttle happened to fall, always land on a final report
         # so the readout cannot freeze at something like 98% for a fast tail.

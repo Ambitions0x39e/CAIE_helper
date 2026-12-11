@@ -10,6 +10,7 @@ from typing import Final
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
+from core.errors import describe
 from core.settings import MailConfig
 from core.storage import CSVStore
 
@@ -114,7 +115,7 @@ class GoodNotesMailer:
                 data = qp_path.read_bytes()
             except OSError as exc:
                 raise _MailError(
-                    f"Could not read QP file for attachment: {exc}"
+                    f"读不了附件：{describe(exc)}"
                 ) from exc
             self._dispatch(self._message(request.paper_id, qp_path.name, data))
         except _MailError as exc:
@@ -139,8 +140,7 @@ class GoodNotesMailer:
                     paper_id=request.paper_id,
                     recipient=str(self._config.goodnotes_email),
                     error=(
-                        "Email sent but could not update sent_to_gn flag: "
-                        f"paper_id '{request.paper_id}' not found in store."
+                        f"已发送，但库里没有 {request.paper_id}，没能标记为已发送"
                     ),
                 )
         except Exception as exc:  # noqa: BLE001
@@ -148,7 +148,7 @@ class GoodNotesMailer:
                 success=True,
                 paper_id=request.paper_id,
                 recipient=str(self._config.goodnotes_email),
-                error=f"Email sent but failed to update store: {exc}",
+                error=f"已发送，但没能标记为已发送：{describe(exc)}",
             )
 
         return MailResult(
@@ -188,10 +188,10 @@ class GoodNotesMailer:
         """Open an SSL connection and send the message."""
         context = ssl.create_default_context()
         if self._config.sender_app_password is None:
-            raise _MailError("No app password configured.")
+            raise _MailError("没有填邮箱应用密码")
         password = self._config.sender_app_password.get_secret_value()
         if self._config.smtp_server is None:
-            raise _MailError("No SMTP server configured.")
+            raise _MailError("没有填 SMTP 服务器")
 
         try:
             with smtplib.SMTP_SSL(
@@ -207,17 +207,17 @@ class GoodNotesMailer:
                 )
         except smtplib.SMTPAuthenticationError as exc:
             raise _MailError(
-                "SMTP authentication failed. Check your App Password and sender email."
+                "邮箱登录失败，检查发件邮箱和应用密码"
             ) from exc
         except smtplib.SMTPConnectError as exc:
             addr = f"{self._config.smtp_server}:{self._config.smtp_port}"
             raise _MailError(
-                f"Could not connect to {addr}. Check SMTP server and port."
+                f"连不上 {addr}，检查 SMTP 服务器和端口"
             ) from exc
         except smtplib.SMTPException as exc:
-            raise _MailError(f"SMTP error while sending: {exc}") from exc
+            raise _MailError(f"发送失败：{exc}") from exc
         except OSError as exc:
-            raise _MailError(f"Network error while sending email: {exc}") from exc
+            raise _MailError(f"发送失败：{describe(exc)}") from exc
 
 
 # ---------------------------------------------------------------------------

@@ -34,6 +34,7 @@ from pydantic import ValidationError
 
 from app_web.jobs import main_window, push, start
 from core.config_store import ConfigStore
+from core.errors import describe
 from core.gt_parser import GTParser
 from core.models import (
     ERROR_TYPES,
@@ -150,16 +151,8 @@ class _Analysis:
 
 
 def _invalid(exc: ValidationError) -> Payload:
-    """A ValidationError as the same payload a failed operation returns.
-
-    Pydantic reports every failing field; the frontend shows one line, so take
-    the first message. `ctx.error` carries the message a custom validator
-    raised (``paper_id must match …``) without Pydantic's "Value error, "
-    prefix in front of it.
-    """
-    first = exc.errors()[0]
-    ctx = first.get("ctx") or {}
-    return {"success": False, "error": str(ctx.get("error") or first["msg"])}
+    """A ValidationError as the same payload a failed operation returns."""
+    return {"success": False, "error": describe(exc)}
 
 
 def _save_to_chosen_file(
@@ -603,7 +596,7 @@ class Api:
         try:
             manifest = self._exports.read(export_id)
         except (OSError, ValueError, KeyError) as exc:
-            return {"success": False, "error": f"读不了这条导出记录：{exc}"}
+            return {"success": False, "error": f"读不了这条导出记录：{describe(exc)}"}
         if manifest.graded_at is None:
             return {"success": False, "error": "批改后才有答案"}
 
@@ -625,7 +618,7 @@ class Api:
         try:
             data = self._exports.blank_pdf(export_id)
         except (OSError, ValueError, KeyError) as exc:
-            return {"success": False, "error": f"读不了这条导出记录：{exc}"}
+            return {"success": False, "error": f"读不了这条导出记录：{describe(exc)}"}
         return _save_to_chosen_file(data, f"{export_id}.pdf", ("PDF (*.pdf)",))
 
     # -- mark ----------------------------------------------------------------
@@ -824,7 +817,7 @@ class Api:
         try:
             manifest = self._exports.read(export_id)
         except (OSError, ValueError, KeyError) as exc:
-            return {"success": False, "error": f"读不了这条导出记录：{exc}"}
+            return {"success": False, "error": f"读不了这条导出记录：{describe(exc)}"}
         topics = {pid: paper.topics for pid, paper in manifest.papers.items()}
 
         def work() -> None:
@@ -1153,7 +1146,7 @@ class Api:
         except ValidationError as exc:
             return _invalid(exc)
         except (OSError, ValueError) as exc:
-            return {"success": False, "error": f"保存失败：{exc}"}
+            return {"success": False, "error": f"保存失败：{describe(exc)}"}
         self._mail = config
         return {"success": True}
 
@@ -1183,7 +1176,7 @@ class Api:
         except ValidationError as exc:
             return _invalid(exc)
         except OSError as exc:
-            return {"success": False, "error": f"保存失败：{exc}"}
+            return {"success": False, "error": f"保存失败：{describe(exc)}"}
         return {"success": True}
 
     def syllabuses_stored(self) -> list[Payload]:
@@ -1214,7 +1207,7 @@ class Api:
             info = parse_syllabus(pdf_path, subject_id, force=True)
         except Exception as exc:  # noqa: BLE001 — reported, not swallowed
             _log.exception("syllabus import failed: %s", pdf_path)
-            return {"success": False, "error": str(exc)}
+            return {"success": False, "error": describe(exc)}
         return {
             "success": True,
             "subject_id": subject_id,
@@ -1272,7 +1265,7 @@ class Api:
         try:
             doc = GTParser().parse(Path(pdf_path), session)
         except Exception as exc:  # noqa: BLE001 — reported, not swallowed
-            return {"success": False, "error": f"分数线解析失败：{exc}"}
+            return {"success": False, "error": f"分数线解析失败：{describe(exc)}"}
         return {"success": True, **doc.model_dump(mode="json")}
 
     def trend(self, paper_ids: list[str]) -> Payload:
@@ -1309,6 +1302,6 @@ class Api:
         try:
             data = self._exports.blank_pdf(export_id)
         except (OSError, ValueError, KeyError) as exc:
-            return {"success": False, "error": f"读不了这条导出记录：{exc}"}
+            return {"success": False, "error": f"读不了这条导出记录：{describe(exc)}"}
         mailer = GoodNotesMailer(config=self._mail, store=self._store)
         return mailer.send_pdf(export_id, data).model_dump(mode="json")

@@ -11,16 +11,9 @@ from pydantic import (
     model_validator,
 )
 
+from core.errors import describe
 from core.models import PaperRecord
 from core.storage import CSVStore
-
-
-def _first_error(exc: ValidationError) -> str:
-    """The first validation message, without pydantic's URL//type noise."""
-    errors = exc.errors()
-    if not errors:
-        return str(exc)
-    return str(errors[0].get("msg", "")).removeprefix("Value error, ")
 
 # ---------------------------------------------------------------------------
 # Input schemas
@@ -154,7 +147,7 @@ class PaperManager:
             return UpdateResult(
                 success=False,
                 paper_id=update.paper_id,
-                error=f"paper_id '{update.paper_id}' not found in store.",
+                error=f"库里没有 {update.paper_id}",
             )
 
         # model_validate, NOT model_copy(update=...): model_copy skips every
@@ -175,7 +168,7 @@ class PaperManager:
             return UpdateResult(
                 success=False,
                 paper_id=update.paper_id,
-                error=_first_error(exc),
+                error=describe(exc),
             )
 
         try:
@@ -210,7 +203,7 @@ class PaperManager:
             return DeleteResult(
                 success=False,
                 paper_id=request.paper_id,
-                error=f"paper_id '{request.paper_id}' not found in store.",
+                error=f"库里没有 {request.paper_id}",
             )
 
         files_deleted: list[str] = []
@@ -258,7 +251,9 @@ class PaperManager:
         try:
             data = Path(paths[kind]).read_bytes()
         except OSError as exc:
-            return PdfResult(success=False, kinds=kinds, error=f"读取失败：{exc}")
+            return PdfResult(
+                success=False, kinds=kinds, error=f"读取失败：{describe(exc)}",
+            )
         return PdfResult(
             success=True, data=base64.b64encode(data).decode(), kinds=kinds,
         )

@@ -26,6 +26,8 @@ from typing import Any
 
 import webview
 
+from core.errors import describe
+
 _log = logging.getLogger("cie_helper.jobs")
 
 #: The page-side receiver. Defined by the frontend before it starts a job.
@@ -86,7 +88,7 @@ def start(name: str, work: Callable[[], None]) -> dict[str, Any]:
             work()
         except Exception as exc:  # noqa: BLE001 — reported to the page
             _log.exception("%s failed", name)
-            push({"type": "error", "job": name, "message": str(exc)})
+            push({"type": "error", "job": name, "message": describe(exc)})
         else:
             _log.info("%s finished", name)
         finally:

@@ -121,7 +121,7 @@ def test_a_bad_paper_id_comes_back_as_a_result_not_an_exception(api: Api) -> Non
     """JS reads `success`; it must not also have to catch a rejected promise."""
     out = api.download_paper("nonsense")
     assert out["success"] is False
-    assert "paper_id" in out["error"]
+    assert "卷号" in out["error"]
 
 
 def test_a_bad_source_comes_back_the_same_way(api: Api) -> None:
@@ -163,7 +163,7 @@ def test_invalid_unwraps_the_validators_own_message() -> None:
 
     with pytest.raises(ValidationError) as caught:
         DownloadRequest(paper_id="nonsense")
-    assert _invalid(caught.value)["error"].startswith("paper_id must match")
+    assert _invalid(caught.value)["error"].startswith("卷号 'nonsense' 格式不对")
 
 
 # -- serializability ---------------------------------------------------------

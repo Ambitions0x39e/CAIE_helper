@@ -224,7 +224,7 @@ def test_network_error_is_wrapped(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert result.success is False
     assert result.error is not None
-    assert "proxy said no" in result.error
+    assert "连不上" in result.error
 
 
 def test_http_error_is_wrapped(monkeypatch: pytest.MonkeyPatch) -> None:
