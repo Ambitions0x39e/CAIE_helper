@@ -85,103 +85,104 @@ if sys.platform == "darwin":
             elif action != "None":
                 window.performZoom_(None)
 
+    def _titlebar(ns: Any) -> tuple[Any, float]:
+        """The title bar container and the height AppKit reserves for it."""
+        close = ns.standardWindowButton_(AppKit.NSWindowCloseButton)
+        container = close.superview().superview()
+        return container, ns.frame().size.height - ns.contentLayoutRect().size.height
 
-def _titlebar(ns: Any) -> tuple[Any, float]:
-    """The title bar container and the height AppKit reserves for it."""
-    close = ns.standardWindowButton_(AppKit.NSWindowCloseButton)
-    container = close.superview().superview()
-    return container, ns.frame().size.height - ns.contentLayoutRect().size.height
-
-
-def _inset_titlebar(window: webview.Window) -> None:
-    """A full-height sidebar under a compact unified toolbar: title hidden,
-    traffic lights inset in the toolbar row, the page running beneath. The page
-    learns the toolbar height as `--titlebar`, taken from `contentLayoutRect`
-    the way the HIG asks full-size content to be laid out, and injected before
-    the first paint."""
-    ns: Any = window.native
-    ns.setStyleMask_(ns.styleMask() | AppKit.NSWindowStyleMaskFullSizeContentView)
-    ns.setTitlebarAppearsTransparent_(True)
-    ns.setTitleVisibility_(AppKit.NSWindowTitleHidden)
-    toolbar = AppKit.NSToolbar.alloc().initWithIdentifier_("main")
-    toolbar.setShowsBaselineSeparator_(False)
-    ns.setToolbar_(toolbar)
-    # The plain unified style reserves 66 pt above the page, compact 40.
-    ns.setToolbarStyle_(AppKit.NSWindowToolbarStyleUnifiedCompact)
-    container, height = _titlebar(ns)
-    # pywebview paints the container opaque; the page shows through only once
-    # that is cleared.
-    container.setBackgroundColor_(AppKit.NSColor.clearColor())
-    script = WebKit.WKUserScript.alloc().initWithSource_injectionTime_forMainFrameOnly_(
-        f"document.documentElement.style.setProperty('--titlebar', '{height}px')",
-        WebKit.WKUserScriptInjectionTimeAtDocumentStart,
-        True,
-    )
-    webkit = BrowserView.instances[window.uid].webview
-    webkit.configuration().userContentController().addUserScript_(script)
-
-
-def _add_titlebar_grip(window: webview.Window) -> None:
-    """A transparent title bar passes clicks through to the webview, so nothing
-    would move the window. This view sits between the page and the traffic
-    lights and hands the strip back to AppKit. It goes in once the webview has
-    become the content view — pywebview swaps it in when the first load
-    finishes, above anything added earlier. pywebview's JS drag region was
-    tried instead and overshoots: a 100 px drag moved the window 1050 px."""
-
-    def add() -> None:
+    def _inset_titlebar(window: webview.Window) -> None:
+        """A full-height sidebar under a compact unified toolbar: title hidden,
+        traffic lights inset in the toolbar row, the page running beneath. The page
+        learns the toolbar height as `--titlebar`, taken from `contentLayoutRect`
+        the way the HIG asks full-size content to be laid out, and injected before
+        the first paint."""
         ns: Any = window.native
+        ns.setStyleMask_(ns.styleMask() | AppKit.NSWindowStyleMaskFullSizeContentView)
+        ns.setTitlebarAppearsTransparent_(True)
+        ns.setTitleVisibility_(AppKit.NSWindowTitleHidden)
+        toolbar = AppKit.NSToolbar.alloc().initWithIdentifier_("main")
+        toolbar.setShowsBaselineSeparator_(False)
+        ns.setToolbar_(toolbar)
+        # The plain unified style reserves 66 pt above the page, compact 40.
+        ns.setToolbarStyle_(AppKit.NSWindowToolbarStyleUnifiedCompact)
         container, height = _titlebar(ns)
-        frame = container.superview()
-        width, full = frame.bounds().size
-        rect = ((0, full - height), (width, height))
-        grip = _TitlebarGrip.alloc().initWithFrame_(rect)
-        grip.setAutoresizingMask_(AppKit.NSViewWidthSizable | AppKit.NSViewMinYMargin)
-        frame.addSubview_positioned_relativeTo_(grip, AppKit.NSWindowBelow, container)
-
-    AppHelper.callAfter(add)
-
-
-def _center_traffic_lights(window: webview.Window) -> None:
-    """Centre the three window buttons over the nav column. AppKit lays the
-    title bar out again whenever the window resizes, which puts them back at
-    the left edge, so the shift is re-applied after every resize.
-
-    `loaded` fires once the document has, which can be before React's first
-    render has put the nav in it, so the width is read from a promise that
-    waits for the nav to exist."""
-    window.evaluate_js(_NAV_WIDTH, lambda nav: _shift_traffic_lights(window, nav))
-
-
-_NAV_WIDTH = (
-    "new Promise(function wait(done) {"
-    " var nav = document.querySelector('nav');"
-    " nav ? done(nav.clientWidth) : setTimeout(function () { wait(done) }, 50);"
-    " })"
-)
-
-
-def _shift_traffic_lights(window: webview.Window, nav: float) -> None:
-    ns: Any = window.native
-    kinds = (AppKit.NSWindowCloseButton, AppKit.NSWindowMiniaturizeButton,
-             AppKit.NSWindowZoomButton)
-
-    def place(_note: Any = None) -> None:
-        buttons = [ns.standardWindowButton_(k) for k in kinds]
-        left = buttons[0].frame().origin.x
-        span = AppKit.NSMaxX(buttons[-1].frame()) - left
-        shift = (nav - span) / 2 - left
-        for b in buttons:
-            x, y = b.frame().origin
-            b.setFrameOrigin_((x + shift, y))
-
-    def install() -> None:
-        place()
-        AppKit.NSNotificationCenter.defaultCenter().addObserverForName_object_queue_usingBlock_(
-            AppKit.NSWindowDidResizeNotification, ns, None, place
+        # pywebview paints the container opaque; the page shows through only once
+        # that is cleared.
+        container.setBackgroundColor_(AppKit.NSColor.clearColor())
+        script = (
+            WebKit.WKUserScript.alloc().initWithSource_injectionTime_forMainFrameOnly_(
+                "document.documentElement.style.setProperty("
+                f"'--titlebar', '{height}px')",
+                WebKit.WKUserScriptInjectionTimeAtDocumentStart,
+                True,
+            )
         )
+        webkit = BrowserView.instances[window.uid].webview
+        webkit.configuration().userContentController().addUserScript_(script)
 
-    AppHelper.callAfter(install)
+    def _add_titlebar_grip(window: webview.Window) -> None:
+        """A transparent title bar passes clicks through to the webview, so nothing
+        would move the window. This view sits between the page and the traffic
+        lights and hands the strip back to AppKit. It goes in once the webview has
+        become the content view — pywebview swaps it in when the first load
+        finishes, above anything added earlier. pywebview's JS drag region was
+        tried instead and overshoots: a 100 px drag moved the window 1050 px."""
+
+        def add() -> None:
+            ns: Any = window.native
+            container, height = _titlebar(ns)
+            frame = container.superview()
+            width, full = frame.bounds().size
+            rect = ((0, full - height), (width, height))
+            grip = _TitlebarGrip.alloc().initWithFrame_(rect)
+            grip.setAutoresizingMask_(
+                AppKit.NSViewWidthSizable | AppKit.NSViewMinYMargin
+            )
+            frame.addSubview_positioned_relativeTo_(
+                grip, AppKit.NSWindowBelow, container
+            )
+
+        AppHelper.callAfter(add)
+
+    def _center_traffic_lights(window: webview.Window) -> None:
+        """Centre the three window buttons over the nav column. AppKit lays the
+        title bar out again whenever the window resizes, which puts them back at
+        the left edge, so the shift is re-applied after every resize.
+
+        `loaded` fires once the document has, which can be before React's first
+        render has put the nav in it, so the width is read from a promise that
+        waits for the nav to exist."""
+        window.evaluate_js(_NAV_WIDTH, lambda nav: _shift_traffic_lights(window, nav))
+
+    _NAV_WIDTH = (
+        "new Promise(function wait(done) {"
+        " var nav = document.querySelector('nav');"
+        " nav ? done(nav.clientWidth) : setTimeout(function () { wait(done) }, 50);"
+        " })"
+    )
+
+    def _shift_traffic_lights(window: webview.Window, nav: float) -> None:
+        ns: Any = window.native
+        kinds = (AppKit.NSWindowCloseButton, AppKit.NSWindowMiniaturizeButton,
+                 AppKit.NSWindowZoomButton)
+
+        def place(_note: Any = None) -> None:
+            buttons = [ns.standardWindowButton_(k) for k in kinds]
+            left = buttons[0].frame().origin.x
+            span = AppKit.NSMaxX(buttons[-1].frame()) - left
+            shift = (nav - span) / 2 - left
+            for b in buttons:
+                x, y = b.frame().origin
+                b.setFrameOrigin_((x + shift, y))
+
+        def install() -> None:
+            place()
+            AppKit.NSNotificationCenter.defaultCenter().addObserverForName_object_queue_usingBlock_(
+                AppKit.NSWindowDidResizeNotification, ns, None, place
+            )
+
+        AppHelper.callAfter(install)
 
 
 def main() -> None:
