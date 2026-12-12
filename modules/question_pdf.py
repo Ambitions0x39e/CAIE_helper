@@ -210,6 +210,7 @@ def crops_for_paper(
     by_id = {region.question_id: region for region in regions}
     layouts = _read_layouts(qp_path)
     column = (max(0.0, doc.number_x - _PAD), document_column(layouts)[1])
+    top_margin = max(doc.top_margin, head_bottom(layouts))
 
     crops: list[QuestionCrop] = []
     missing: list[str] = []
@@ -221,7 +222,7 @@ def crops_for_paper(
         whole = clips_to_bands(region.clips)
         trimmed = content_bands(
             qp_path, whole, column,
-            top_margin=doc.top_margin, footer_y=doc.footer_y, trim=trim,
+            top_margin=top_margin, footer_y=doc.footer_y, trim=trim,
             layouts=layouts,
         )
         if not trim:
@@ -328,6 +329,10 @@ _CENTRE_TOLERANCE = 6.0
 #: — the top barcode sits at y51-56 and the first question at y60, which is
 #: too fine a margin to cut on.
 _MIN_TEXT_SIZE = 8.0
+#: A page number is two digits at body size — 11pt wide on 9702 s24 P42.
+_PAGE_NUMBER_WIDTH = 20.0
+#: How far down the page the running head can reach.
+_HEAD_SHARE = 0.1
 
 
 def _is_filler(line: object) -> bool:
@@ -792,6 +797,44 @@ def document_column(layouts: Sequence[object]) -> tuple[float, float]:
     return _column_from(pages, heights, width or 612.0)
 
 
+def head_bottom(layouts: Sequence[object]) -> float:
+    """Where the paper's running head ends: the bottom of its page number.
+    0 when no page number is found.
+
+    The page number is the short, centred, body-size line at the top of the
+    page, at the same height on most pages. That height is the paper's own:
+    most print it at y36–47, which the fixed top margin of 45 already clears,
+    but 9702 s24 P22 and P42 print it at y46–56 with the barcode strip below
+    it at y61–65. There the number sits inside the content area, a
+    continuation band starts at it, and the barcode comes along.
+    """
+    from pdfminer.layout import LTTextContainer, LTTextLine
+
+    bottoms: Counter[int] = Counter()
+    lowest: dict[int, float] = {}
+    for layout in layouts:
+        height = layout.height  # type: ignore[attr-defined]
+        centre = layout.width / 2  # type: ignore[attr-defined]
+        for element in layout:  # type: ignore[attr-defined]
+            if not isinstance(element, LTTextContainer):
+                continue
+            for line in element:
+                if not isinstance(line, LTTextLine):
+                    continue
+                bottom = height - line.y0
+                if (
+                    bottom < height * _HEAD_SHARE
+                    and line.x1 - line.x0 <= _PAGE_NUMBER_WIDTH
+                    and abs((line.x0 + line.x1) / 2 - centre) <= _CENTRE_TOLERANCE
+                    and _text_size(line) >= _MIN_TEXT_SIZE
+                ):
+                    key = round(bottom)
+                    bottoms[key] += 1
+                    lowest[key] = max(lowest.get(key, 0.0), bottom)
+    common = [key for key, n in bottoms.items() if n >= len(layouts) / 2]
+    return max((lowest[key] for key in common), default=0.0)
+
+
 def content_bands(
     qp_path: str,
     bands: Sequence[Band],
@@ -871,7 +914,9 @@ def content_bands(
                 page_layout, height, column
             )
         band = region_band.from_top(_uncut_top(
-            extents[region_band.page_idx], region_band.y_top, top_margin
+            extents[region_band.page_idx],
+            max(region_band.y_top, top_margin),
+            top_margin,
         ))
         content, filler, text_lines = _content_spans(
             page_layout, band.y_top, band.y_bottom, height

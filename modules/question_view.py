@@ -37,7 +37,7 @@ from modules.question_pdf import crops_for_paper
 _log = logging.getLogger("cie_helper.question_view")
 
 #: Raise when the located slices change, so what is cached is worked out again.
-_CACHE_VERSION = 3
+_CACHE_VERSION = 4
 #: Stays sharp at the viewer's top zoom and still crosses the bridge one question
 #: at a time: the heaviest question measured is about 2 MB and a second to render.
 _RENDER_DPI = 300

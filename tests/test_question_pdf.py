@@ -31,6 +31,7 @@ from modules.question_pdf import (
     compose_pdf,
     content_bands,
     crops_for_paper,
+    head_bottom,
     main_question_id,
     main_questions_by_paper,
     plan_pages,
@@ -570,6 +571,45 @@ class TestContentBands:
         assert content_bands(
             str(path), [Band(page_idx=0, y_top=45.0, y_bottom=740.0)]
         ) == []
+
+
+class TestLowRunningHead:
+    """9702 s24 P42 prints its page number at y46–56, inside the content area,
+    with the barcode strip under it. A continuation page must start at the
+    question, not at the page number."""
+
+    def _pdf(self, path: Path) -> Path:
+        pdf = FPDF(unit="pt", format=(_PAGE_W, _PAGE_H))
+        pdf.set_auto_page_break(auto=False)
+        for number in ("16", "17"):
+            pdf.add_page()
+            pdf.set_font("Helvetica", size=10)
+            pdf.text(_PAGE_W / 2 - pdf.get_string_width(number) / 2, 54, number)
+            pdf.set_font("Helvetica", size=4.7)
+            pdf.text(61, 64, "AQJXRZKWMB" * 6)         # the barcode strip
+            pdf.set_font("Helvetica", size=10)
+            pdf.text(113, 78, "(ii)  Determine the maximum rate of change.")
+        pdf.output(str(path))
+        return path
+
+    def test_the_head_ends_at_the_page_number(self, tmp_path: Path) -> None:
+        layouts = list(extract_pages(str(self._pdf(tmp_path / "qp.pdf"))))
+
+        assert 54 < head_bottom(layouts) < 60
+
+    def test_a_continuation_band_starts_below_the_head(
+        self, tmp_path: Path
+    ) -> None:
+        pdf = self._pdf(tmp_path / "qp.pdf")
+        top = head_bottom(list(extract_pages(str(pdf))))
+
+        [band] = content_bands(
+            str(pdf), [Band(page_idx=1, y_top=45.0, y_bottom=740.0)],
+            top_margin=top,
+        )
+
+        assert band.y_top > 64      # below the barcode strip
+        assert band.y_top < 70      # above "(ii)"
 
 
 # ── Composition ───────────────────────────────────────────────────
