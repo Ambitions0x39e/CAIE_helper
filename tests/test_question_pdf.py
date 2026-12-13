@@ -221,6 +221,61 @@ class TestContentBands:
         assert second.y_top < 450 < second.y_bottom   # "(b)" is at y=450
         assert second.height < 60
 
+    @pytest.mark.parametrize("trim", [True, False])
+    def test_blank_working_space_is_answer_space(
+        self, tmp_path: Path, trim: bool
+    ) -> None:
+        """A calculation question leaves unruled space, and its answer line
+        carries a label and a unit, so it does not read as ruling: 9702 w24
+        P42 Q1 has no ruling on its first page at all."""
+        pdf = FPDF(unit="pt", format=(_PAGE_W, _PAGE_H))
+        pdf.set_auto_page_break(auto=False)
+        pdf.set_font("Helvetica", size=10)
+        pdf.add_page()
+        pdf.text(_NUMBER_X, 60, "1")
+        pdf.text(_COLUMN_X, 60, "A metal wheel consists of an axle and a rim.")
+        pdf.rect(200, 85, 200, 200)             # a figure, hollow inside
+        pdf.text(_COLUMN_X, 310, "(i)  the speed")
+        pdf.text(300, 420, "speed of X = " + "." * 25 + " m s-1  [2]")
+        pdf.text(_COLUMN_X, 445, "(ii)  the centripetal acceleration.")
+        pdf.text(300, 560, "acceleration = " + "." * 25 + " m s-2  [2]")
+        path = tmp_path / "working.pdf"
+        pdf.output(str(path))
+
+        bands = content_bands(
+            str(path), [Band(page_idx=0, y_top=50.0, y_bottom=740.0)], trim=trim,
+        )
+
+        if not trim:
+            assert len(bands) == 1
+            return
+        stem, middle, last = bands
+        assert stem.y_top < 60 and 310 < stem.y_bottom < 320
+        assert 405 < middle.y_top < 415 and 445 < middle.y_bottom < 455
+        assert 545 < last.y_top < 555 and 560 < last.y_bottom < 570
+
+    def test_the_bulge_of_an_arc_is_not_blank_space(
+        self, tmp_path: Path
+    ) -> None:
+        """pdfminer boxes a curve by its end points alone, so a projectile's
+        path is as flat as the ground it lands on (9702 s25 P12 Q8)."""
+        pdf = FPDF(unit="pt", format=(_PAGE_W, _PAGE_H))
+        pdf.set_auto_page_break(auto=False)
+        pdf.set_font("Helvetica", size=10)
+        pdf.add_page()
+        pdf.text(_NUMBER_X, 60, "8")
+        pdf.text(_COLUMN_X, 60, "A stone is thrown upwards.")
+        pdf.bezier([(250, 180), (290, 60), (330, 60), (370, 180)])
+        pdf.text(_COLUMN_X, 200, "Why does the path have this shape?")
+        path = tmp_path / "arc.pdf"
+        pdf.output(str(path))
+
+        [band] = content_bands(
+            str(path), [Band(page_idx=0, y_top=50.0, y_bottom=740.0)]
+        )
+
+        assert band.y_top < 60 and band.y_bottom > 200
+
     def test_no_band_starts_above_the_region(self, tmp_path: Path) -> None:
         """The page number sits just outside the region and used to graze
         it, becoming a five-point band on every page of pure answer space."""

@@ -292,6 +292,8 @@ _PAD = 3.0
 #: this the page number, whose box ends a point below the region's top edge,
 #: became a five-point band of its own on every page of pure answer space.
 _INSIDE_RATIO = 0.6
+#: A blank this tall between two things on a page is room to work in.
+_WORKING_SPACE = 40.0
 #: Anything shorter than this holds nothing worth a crop.
 _MIN_BAND = 6.0
 #: Keep this much of the region and the trim achieved nothing worth claiming.
@@ -416,6 +418,16 @@ def _content_spans(
             overlap = min(bottom, y_bottom) - max(top, y_top)
             if overlap < _INSIDE_RATIO * (bottom - top):
                 return
+        if isinstance(element, LTCurve):
+            # pdfminer boxes a curve by its end points, which leaves the bulge
+            # of an arc outside: a projectile's path comes out flat. The
+            # control points bound it.
+            ys = [
+                page_height - point[1]  # type: ignore[index]  # annotated flat, is (x, y)
+                for _, *points in element.original_path or ()
+                for point in points
+            ]
+            top, bottom = min([top, *ys]), max([bottom, *ys])
         into.append(_Span(
             top=max(top, y_top),
             bottom=min(bottom, y_bottom),
@@ -862,9 +874,9 @@ def content_bands(
     glyphs, 385 others, none forming a sentence), so "keep what looks like
     content" kept nothing and the trim silently did nothing.
 
-    A gap between rulings is kept whole rather than shrunk to the text in it:
-    on a paper whose question text isn't in the text layer, shrinking would
-    cut away the question itself.
+    Not all answer space is ruled: a calculation is given blank room with an
+    answer line under it. :func:`_keep` cuts that out of what lies between
+    two rulings.
 
     Bands with nothing but ruling disappear, which is the point — a page of
     pure answer space contributes no pages to the export.
@@ -973,7 +985,8 @@ def _keep(
     sliver.
 
     A gap is then closed up around its content when the page has text
-    lines; a page of graphics alone keeps the whole gap.
+    lines, and split wherever the content leaves room to work in; a page of
+    graphics alone keeps the whole gap.
     """
     if bottom - top < _MIN_BAND:
         return
@@ -983,24 +996,40 @@ def _keep(
     ]
     if not inside:
         return
+    blocks = [(top, bottom)]
     if text_lines:
-        top = max(top, min(span.top for span in inside) - _PAD)
-        bottom = min(bottom, max(span.bottom for span in inside) + _PAD)
-        if bottom - top < _MIN_BAND:
-            return
-    # Neither edge may slice through something. Both are held inside the
-    # region, so this only widens a gap back towards the ruling that
-    # bounded it — measured on 9231 s25 P1, 22 of the paper's bands ended
-    # 3–5pt inside a fraction's denominator.
-    top = _uncut_top(extents, top, band.y_top)
-    bottom = _uncut_bottom(extents, bottom, band.y_bottom)
-    out.append(Band(
-        page_idx=band.page_idx,
-        y_top=max(band.y_top, top),
-        y_bottom=min(band.y_bottom, bottom),
-        x_left=column[0],
-        x_right=column[1],
-    ))
+        blocks = [
+            (max(top, first - _PAD), min(bottom, last + _PAD))
+            for first, last in _split_at_blanks(inside)
+        ]
+    for block_top, block_bottom in blocks:
+        if block_bottom - block_top < _MIN_BAND:
+            continue
+        # Neither edge may slice through something. Both are held inside the
+        # region, so this only widens a block back towards the answer space
+        # that bounded it — measured on 9231 s25 P1, 22 of the paper's bands
+        # ended 3–5pt inside a fraction's denominator.
+        out.append(Band(
+            page_idx=band.page_idx,
+            y_top=max(band.y_top, _uncut_top(extents, block_top, band.y_top)),
+            y_bottom=min(
+                band.y_bottom,
+                _uncut_bottom(extents, block_bottom, band.y_bottom),
+            ),
+            x_left=column[0],
+            x_right=column[1],
+        ))
+
+
+def _split_at_blanks(spans: Iterable[_Span]) -> list[tuple[float, float]]:
+    """The (top, bottom) runs of content with no working space inside them."""
+    runs: list[tuple[float, float]] = []
+    for span in sorted(spans, key=lambda span: span.top):
+        if runs and span.top - runs[-1][1] < _WORKING_SPACE:
+            runs[-1] = (runs[-1][0], max(runs[-1][1], span.bottom))
+        else:
+            runs.append((span.top, span.bottom))
+    return runs
 
 
 def compose_pdf(
