@@ -203,7 +203,7 @@ export function SetupStep({
         {source === 'downloaded' ? (
           papers.length === 0 ? (
             <div className="text-body text-muted">
-              没有包含 Mark Scheme 的已下载试卷。请先下载或直接上传。
+              没有包含 Mark Scheme 的已下载试卷
             </div>
           ) : (
             <div className="flex items-end gap-3">
@@ -273,7 +273,6 @@ export function SetupStep({
               inputMode="numeric"
               className="mt-1 w-full"
             />
-            <span className="mt-1 block text-micro text-muted">默认留空，自动检测</span>
           </label>
         )}
 
@@ -282,14 +281,9 @@ export function SetupStep({
             {isMcq ? '选择已批注 QP PDF' : '选择答卷 PDF'}
           </Button>
           <span className="min-w-0 flex-1 truncate text-caption text-muted">
-            {answerPdf ? fileName(answerPdf) : '未选择文件（可稍后再选）'}
+            {answerPdf ? fileName(answerPdf) : '未选择文件'}
           </span>
         </div>
-        {isMcq && (
-          <div className="text-caption text-muted">
-            上传在 GoodNotes 中批注过的试卷（圈出/写出每题答案）。
-          </div>
-        )}
 
         {/* Stays on the page rather than going out as a toast: it is the
             standing reason the button below is dead, not news. */}

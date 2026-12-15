@@ -45,7 +45,8 @@ function TopicPicker({
   record: MistakeRecord
   onDone: () => void
 }) {
-  const [topics, setTopics] = useState<Record<string, string> | null>(null)
+  /** undefined until the answer arrives; null is a paper with no topics. */
+  const [topics, setTopics] = useState<Record<string, string> | null>()
   const [open, setOpen] = useState(false)
 
   useEffect(() => {
@@ -61,13 +62,13 @@ function TopicPicker({
       <button
         onClick={() => setOpen(true)}
         className="text-left text-muted hover:text-ink"
-        title="改 topic"
       >
         {record.topic_name ?? UNCLASSIFIED}
       </button>
     )
   }
 
+  if (topics === undefined) return null
   if (topics === null) {
     return <span className="text-caption text-faint">这份卷子没有可选 topic</span>
   }
@@ -214,7 +215,7 @@ export function Mistakes({ intent }: { intent?: Intent | null }) {
   if (records.length === 0) {
     return (
       <div className="rounded-ui border border-hairline bg-panel p-6 text-caption text-muted">
-        还没有错题。批改完一份卷子就会自动记下丢分的题。
+        还没有错题。
       </div>
     )
   }
@@ -230,14 +231,12 @@ export function Mistakes({ intent }: { intent?: Intent | null }) {
           导出 CSV
         </Button>
         <Button
-          title="把所选题目的 mark scheme 排成一份答案 —— 用批改时已解析的结果，不会重新解析"
           onClick={() => runExport((i) => api().then((a) => a.export_mistakes_answers(i)))}
         >
           导出答案
         </Button>
         <Button
           tone="accent"
-          title="把所选题目从原卷裁下来，保留答题空间，一道大题另起一页"
           onClick={() => runExport((i) => api().then((a) => a.export_mistakes_pdf(i)))}
         >
           导出 PDF
@@ -281,7 +280,7 @@ export function Mistakes({ intent }: { intent?: Intent | null }) {
                   type="checkbox"
                   checked={allPicked}
                   onChange={(e) => setGroup(indices, e.target.checked)}
-                  title="全选这一组"
+                  aria-label="全选这一组"
                 />
                 <button
                   onClick={() => toggleGroup(key)}

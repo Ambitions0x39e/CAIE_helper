@@ -10,13 +10,15 @@ import { SyllabusView } from './SyllabusView'
 import { ThemeView } from './ThemeView'
 
 const PAGES = [
-  { id: 'mail', label: 'SMTP / GoodNotes', hint: '批改完把卷子发去 GoodNotes' },
-  { id: 'grader', label: 'Grader API', hint: '批改用的视觉模型凭证' },
-  { id: 'syllabus', label: '已存 syllabus', hint: '错题按 topic 归类的依据' },
-  { id: 'theme', label: '主题', hint: '浅色、深色，或跟着系统走' },
-  { id: 'palette', label: '命令面板', hint: 'Ctrl+K 唤起的那个' },
-  { id: 'about', label: '关于', hint: '版本与更新' },
+  { id: 'mail', label: 'SMTP / GoodNotes' },
+  { id: 'grader', label: 'Grader API' },
+  { id: 'syllabus', label: '已存 syllabus' },
+  { id: 'theme', label: '主题' },
+  { id: 'palette', label: '命令面板' },
+  { id: 'about', label: '关于' },
 ] as const
+
+const PALETTE_KEYS = navigator.userAgent.includes('Mac') ? '⌘K' : 'Ctrl+K'
 
 type PageId = (typeof PAGES)[number]['id']
 
@@ -56,10 +58,10 @@ export function SettingsTab({
                           ${i > 0 ? 'border-t border-hairline' : ''}`}
               style={{ transitionDuration: 'var(--dur-fast)' }}
             >
-              <span className="min-w-0 flex-1">
-                <span className="block text-body">{p.label}</span>
-                <span className="block text-caption text-muted">{p.hint}</span>
-              </span>
+              <span className="min-w-0 flex-1 text-body">{p.label}</span>
+              {p.id === 'palette' && (
+                <kbd className="font-sans text-caption text-faint">{PALETTE_KEYS}</kbd>
+              )}
               <ChevronRight className="size-4 shrink-0 text-faint" aria-hidden />
             </button>
           ))}

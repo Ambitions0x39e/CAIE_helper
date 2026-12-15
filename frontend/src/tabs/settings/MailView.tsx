@@ -11,12 +11,14 @@ export function MailView({ onBack }: { onBack: () => void }) {
   const [sender, setSender] = useState('')
   const [password, setPassword] = useState('')
   const [goodnotes, setGoodnotes] = useState('')
+  const [configured, setConfigured] = useState(false)
 
   useEffect(() => {
     api()
       .then((a) => a.mail_settings())
       .then((s) => {
         if (!s.configured) return
+        setConfigured(true)
         setServer(s.smtp_server ?? '')
         setPort(String(s.smtp_port ?? 465))
         setSender(s.sender_email ?? '')
@@ -30,9 +32,10 @@ export function MailView({ onBack }: { onBack: () => void }) {
       server, Number(port), sender, password, goodnotes,
     )
     notify(r.success ? 'ok' : 'bad', r.success ? '已保存' : (r.error ?? '保存失败'))
+    if (r.success) setConfigured(true)
   }
 
-  const complete = server && port && sender && password && goodnotes
+  const complete = server && port && sender && (password || configured) && goodnotes
 
   return (
     <SubPage title="SMTP / GoodNotes" onBack={onBack}>
@@ -40,13 +43,15 @@ export function MailView({ onBack }: { onBack: () => void }) {
         <Row label="SMTP Server"><TextInput value={server} onChange={setServer} /></Row>
         <Row label="SMTP Port"><TextInput value={port} onChange={setPort} className="w-24" /></Row>
         <Row label="Sender Email"><TextInput value={sender} onChange={setSender} /></Row>
-        <Row
-          label="App Password"
-          hint="不会回读 —— 存进 .env 之后这里始终是空的，重填即覆盖"
-        >
-          <TextInput type="password" value={password} onChange={setPassword} />
+        <Row label="App Password">
+          <TextInput
+            type="password"
+            value={password}
+            onChange={setPassword}
+            placeholder={configured ? '已配置' : ''}
+          />
         </Row>
-        <Row label="GoodNotes Email" hint="GoodNotes 的导入邮箱">
+        <Row label="GoodNotes Email">
           <TextInput value={goodnotes} onChange={setGoodnotes} />
         </Row>
       </div>

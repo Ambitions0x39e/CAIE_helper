@@ -39,7 +39,7 @@ export function McqStep({ analysis }: { analysis: Analysis }) {
           if (e.undetected.length > 0) {
             notify(
               'warn',
-              `未能检测到 ${e.undetected.length} 题: ${e.undetected.join(', ')}。请手动填写。`,
+              `未能检测到 ${e.undetected.length} 题: ${e.undetected.join(', ')}`,
             )
           }
         } else if (e.type === 'error' && e.job === MCQ_JOB) notify('bad', e.message)
@@ -68,7 +68,7 @@ export function McqStep({ analysis }: { analysis: Analysis }) {
   const score = async () => {
     const r = await (await api()).score_mcq(manual)
     if (r.success) setScored(r as typeof scored)
-    else notify('bad', `检测失败: ${r.error ?? ''}`)
+    else notify('bad', `打分失败: ${r.error ?? ''}`)
   }
 
   const confirm = async () => {
@@ -113,7 +113,6 @@ export function McqStep({ analysis }: { analysis: Analysis }) {
 
           <div className="flex flex-wrap items-center gap-2 rounded-ui border border-hairline bg-panel p-3.5">
             <Button onClick={score}>打分</Button>
-            <span className="text-caption text-muted">检查上方结果，确认后记录分数。</span>
             <TextInput
               value={paperId}
               onChange={setPaperId}

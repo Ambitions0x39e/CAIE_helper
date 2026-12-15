@@ -1134,6 +1134,13 @@ class Api:
         sender_app_password: str,
         goodnotes_email: str,
     ) -> Payload:
+        # The password never comes back to the form, so a blank box keeps the
+        # stored one rather than overwriting it with nothing.
+        if not sender_app_password:
+            stored = self._mail.sender_app_password if self._mail else None
+            if stored is None or not stored.get_secret_value():
+                return {"success": False, "error": "App Password 没填"}
+            sender_app_password = stored.get_secret_value()
         try:
             config = MailConfig(
                 smtp_server=smtp_server,
@@ -1166,6 +1173,12 @@ class Api:
     def save_grader_settings(
         self, api_key: str, base_url: str, model: str,
     ) -> Payload:
+        # Same rule as the mail password: blank keeps the stored key.
+        if not api_key:
+            stored = GraderConfig.try_load()
+            if stored is None or not stored.api_key.get_secret_value():
+                return {"success": False, "error": "API Key 没填"}
+            api_key = stored.api_key.get_secret_value()
         try:
             config = GraderConfig(
                 api_key=api_key,

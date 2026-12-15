@@ -110,8 +110,6 @@ export function Gt({ source }: { source: DownloadSource }) {
     }
   }
 
-  const prefix = doc ? `${doc.syllabus_id}_${doc.session}_qp_` : ''
-
   return (
     <div className="space-y-4">
       <div className="rounded-ui border border-hairline bg-panel p-4.5 space-y-3">
@@ -126,7 +124,7 @@ export function Gt({ source }: { source: DownloadSource }) {
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-caption text-muted">
               共 {doc.options.length} 个 option · 已勾选 {picked.size}
-              {selectedPapers.length > 0 && `，合计 ${selectedPapers.length} 份卷子（已去重）`}
+              {selectedPapers.length > 0 && `，合计 ${selectedPapers.length} 份卷子`}
             </span>
             <Button
               tone="accent"
@@ -142,14 +140,8 @@ export function Gt({ source }: { source: DownloadSource }) {
           </div>
 
           <div className="text-section font-bold">
-            {doc.syllabus_id} · {doc.session} — 共 {doc.options.length} 个 option
+            {doc.syllabus_id} · {doc.session}
           </div>
-
-          <p className="text-caption text-muted">
-            卷号 = {prefix}&lt;卷子列的号&gt;，例如 {prefix}
-            {doc.options[0].components[0]}。勾选 option 即选中它的整套卷子；
-            <span className="font-bold text-ok">绿色</span>＝本地已有。
-          </p>
 
           {progress && <div className="text-caption text-muted">{progress}</div>}
 

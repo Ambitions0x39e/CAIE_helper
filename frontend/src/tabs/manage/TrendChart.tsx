@@ -31,19 +31,17 @@ function useMeasuredWidth() {
   return [ref, Math.max(width, MIN_W)] as const
 }
 
-/** The fewest papers the verdict is given for; `modules.progress.MIN_PAPERS`. */
-const MIN_FOR_PROGRESS = 6
-
-/** The verdict on one component, in a sentence. */
+/** The verdict on one component, in a sentence. Nothing until there is one. */
 export function ProgressLine({ trend }: { trend: Trend }) {
   const v = trend.progress
-  const text =
-    v === null
-      ? `至少需要 ${MIN_FOR_PROGRESS} 次成绩才能检验进步`
-      : `${v.improved ? '有进步' : '看不出进步'}：后 ${v.late} 份` +
+  if (v === null) return null
+  return (
+    <div className="text-caption text-muted">
+      {`${v.improved ? '有进步' : '看不出进步'}：后 ${v.late} 份` +
         `${v.improved ? '显著高于' : '没有显著高于'}前 ${v.early} 份` +
-        `（Wilcoxon 秩和检验，单尾 p = ${v.p.toFixed(3)}）`
-  return <div className="text-caption text-muted">{text}</div>
+        `（Wilcoxon 秩和检验，单尾 p = ${v.p.toFixed(3)}）`}
+    </div>
+  )
 }
 
 function score(a: PaperRecord): string {

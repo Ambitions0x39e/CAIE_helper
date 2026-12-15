@@ -75,12 +75,12 @@ export function About({ onBack }: { onBack: () => void }) {
         <Row label="CIE Helper">
           <span className="text-body tabular-nums text-muted">{version}</span>
         </Row>
-        <Row label="检查更新" hint="从 GitHub Releases 取最新版本">
+        <Row label="检查更新">
           <Button onClick={check} disabled={checking}>
             {checking ? '检查中…' : '检查'}
           </Button>
         </Row>
-        <Row label="反馈问题" hint="在 GitHub 上提 issue">
+        <Row label="反馈问题">
           <Button onClick={() => api().then((a) => a.open_external(ISSUES_URL))}>
             打开
           </Button>

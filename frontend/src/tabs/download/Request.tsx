@@ -96,10 +96,6 @@ export function Request({ source }: { source: DownloadSource }) {
     [entries],
   )
 
-  const skipCount = selectable.filter(
-    (e) => picked.has(e.paper_id) && e.already_downloaded,
-  ).length
-
   const runQuery = async () => {
     if (!session || busy) return
     setBusy(true)
@@ -213,7 +209,12 @@ export function Request({ source }: { source: DownloadSource }) {
         checked={picked.has(entry.paper_id)}
         onChange={() => toggle(entry.paper_id)}
       />
-      <span className="tabular-nums">{entry.paper_id}</span>
+      <span
+        className={`tabular-nums ${entry.already_downloaded ? 'font-medium text-ok' : ''}`}
+        title={entry.already_downloaded ? '本地已有' : undefined}
+      >
+        {entry.paper_id}
+      </span>
       <span className="ml-auto text-caption text-muted">{rowNote(entry)}</span>
     </label>
   )
@@ -232,15 +233,14 @@ export function Request({ source }: { source: DownloadSource }) {
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-caption text-muted">
             {status ??
-              `共 ${entries?.length ?? 0} 个文件，${selectable.length} 份可下载 · 已勾选 ${picked.size}` +
-                (skipCount ? `（其中 ${skipCount} 个本地已有，会跳过）` : '')}
+              `共 ${entries?.length ?? 0} 个文件，${selectable.length} 份可下载 · 已勾选 ${picked.size}`}
           </span>
           {entries && (
             <>
               <Button tone="accent" onClick={batchDownload} disabled={busy || picked.size === 0}>
                 批量下载
               </Button>
-              <Button onClick={() => setAll(true)}>全选可下载</Button>
+              <Button onClick={() => setAll(true)}>全选</Button>
               <Button onClick={() => setAll(false)}>清空</Button>
             </>
           )}

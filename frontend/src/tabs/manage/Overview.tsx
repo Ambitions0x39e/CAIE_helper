@@ -133,7 +133,7 @@ export function Overview({
     .map((p) => p.percentage as number)
 
   if (papers.length === 0) {
-    return <div className="text-section text-muted">暂无记录，请先下载试卷。</div>
+    return <div className="text-section text-muted">暂无记录</div>
   }
 
   const detail = open ? bySyllabus.find(([id]) => id === open) : null
@@ -349,18 +349,12 @@ function SyllabusDetail({
         {/* Bare — no panel, no heading. The strip above already names what is
             being plotted, and the line is legible against the page. */}
         <div className="flex min-h-0 flex-col gap-4">
-          <div className="shrink-0">
-            {attempts.length >= MIN_FOR_TREND ? (
-              <div className="space-y-2">
-                <TrendChart attempts={attempts} points={trend?.points ?? {}} />
-                {component && trend && <ProgressLine trend={trend} />}
-              </div>
-            ) : (
-              <div className="py-8 text-center text-caption italic text-muted">
-                至少需要 2 次成绩才能绘制趋势图
-              </div>
-            )}
-          </div>
+          {attempts.length >= MIN_FOR_TREND && (
+            <div className="shrink-0 space-y-2">
+              <TrendChart attempts={attempts} points={trend?.points ?? {}} />
+              {component && trend && <ProgressLine trend={trend} />}
+            </div>
+          )}
           {component && (
             // Keyed so switching Paper starts from no note rather than
             // showing the last one until the new one arrives.

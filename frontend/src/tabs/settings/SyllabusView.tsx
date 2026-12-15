@@ -118,8 +118,6 @@ export function SyllabusView({ onBack }: { onBack: () => void }) {
 
   return (
     <SubPage title="已存 syllabus" onBack={onBack}>
-      <p className="text-caption text-muted">批改时按 topic 归类错题要靠它。</p>
-
       <div className="flex flex-wrap items-end gap-2">
         <Select
           className="min-w-60 flex-1"

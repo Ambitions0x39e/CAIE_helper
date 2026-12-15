@@ -131,7 +131,7 @@ export function ResultsStep({
         <Metric label="题数" value={`${results.length}/${order.length}`} />
       </div>
 
-      {grading && progress ? (
+      {grading && progress && (
         <div className="space-y-1">
           <div className="text-caption tabular-nums text-muted">
             {progress.fetching
@@ -148,8 +148,6 @@ export function ResultsStep({
             />
           </div>
         </div>
-      ) : (
-        <div className="text-caption text-muted">点开任意一题看判分明细。</div>
       )}
 
       {papers.map((paper) => (
@@ -196,7 +194,6 @@ export function ResultsStep({
 
       {!grading && (
         <div className="flex flex-wrap items-center gap-2 rounded-ui border border-hairline bg-panel p-3.5">
-          <span className="text-caption text-muted">检查结果，确认后记录分数。</span>
           {whole && (
             <TextInput
               value={paperId}
@@ -249,7 +246,6 @@ export function ResultsStep({
                 inputMode="decimal"
                 className="w-20"
               />
-              <span className="text-faint">留空 = 用模型给的 {detail.total}</span>
             </label>
 
             {topicsOf(detail.paper_id) && (

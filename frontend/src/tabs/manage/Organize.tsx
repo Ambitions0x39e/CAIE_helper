@@ -397,7 +397,6 @@ function IconCell({
     <div className="w-29 shrink-0">
       <div
         onClick={() => setOpen(!open)}
-        title={open ? '点空白处收起' : paper.paper_id}
         className="flex items-center justify-center"
         style={{ width: CELL, height: CELL, margin: '0 auto' }}
       >

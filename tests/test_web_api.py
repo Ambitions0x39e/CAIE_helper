@@ -626,3 +626,47 @@ def test_a_closing_panel_does_not_close_the_preview_opened_after_it(
     folder = api._preview_dir
     api.close_preview("2")
     assert api._preview is None and not folder.exists()
+
+
+# -- settings ----------------------------------------------------------------
+
+
+@pytest.fixture
+def env_file(tmp_path, monkeypatch) -> Path:
+    """Both configs read and write a .env under tmp_path, with no GRADER_ or
+    SMTP variable leaking in from the machine running the tests."""
+    from core.settings import GraderConfig, MailConfig
+
+    path = tmp_path / ".env"
+    monkeypatch.setattr("core.settings._ENV_PATH", path)
+    monkeypatch.setitem(GraderConfig.model_config, "env_file", str(path))
+    monkeypatch.setitem(MailConfig.model_config, "env_file", str(path))
+    for name in ("GRADER_API_KEY", "GRADER_BASE_URL", "GRADER_MODEL",
+                 "SENDER_APP_PASSWORD", "SENDER_EMAIL", "GOODNOTES_EMAIL"):
+        monkeypatch.delenv(name, raising=False)
+    return path
+
+
+def test_blank_api_key_keeps_the_stored_one(api: Api, env_file: Path) -> None:
+    assert api.save_grader_settings("sk-1", "", "m1")["success"]
+    assert api.save_grader_settings("", "", "m2")["success"]
+    text = env_file.read_text()
+    assert "GRADER_API_KEY=sk-1" in text
+    assert "GRADER_MODEL=m2" in text
+
+
+def test_blank_api_key_with_nothing_stored_is_refused(api: Api, env_file: Path) -> None:
+    r = api.save_grader_settings("", "", "m1")
+    assert r == {"success": False, "error": "API Key 没填"}
+    assert not env_file.exists()
+
+
+def test_blank_mail_password_keeps_the_stored_one(api: Api, env_file: Path) -> None:
+    api._mail = None
+    save = api.save_mail_settings
+    assert not save("smtp.x", 465, "a@x.com", "", "g@x.com")["success"]
+    assert save("smtp.x", 465, "a@x.com", "pw", "g@x.com")["success"]
+    assert save("smtp.x", 465, "a@x.com", "", "new@x.com")["success"]
+    text = env_file.read_text()
+    assert "SENDER_APP_PASSWORD=pw" in text
+    assert "GOODNOTES_EMAIL=new@x.com" in text

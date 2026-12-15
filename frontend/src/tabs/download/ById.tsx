@@ -77,7 +77,6 @@ export function ById({ source, prefill = '' }: { source: DownloadSource; prefill
       <div className="rounded-ui border border-hairline bg-panel p-4.5 space-y-3">
         <Field
           label="Paper ID"
-          hint="格式: <科目>_<考期>_qp_<试卷>"
           placeholder="9702_s23_qp_11"
           value={paperId}
           onChange={(e) => setPaperId(e.target.value)}

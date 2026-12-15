@@ -31,18 +31,20 @@ export function GraderView({ onBack }: { onBack: () => void }) {
   return (
     <SubPage title="Grader API" onBack={onBack}>
       <div className="rounded-ui border border-hairline bg-panel">
-        <Row
-          label="API Key"
-          hint={configured ? '已配置 —— 留空则不改动' : '还没配置，批改会用不了'}
-        >
-          <TextInput type="password" value={key} onChange={setKey} />
+        <Row label="API Key">
+          <TextInput
+            type="password"
+            value={key}
+            onChange={setKey}
+            placeholder={configured ? '已配置' : '未配置'}
+          />
         </Row>
         <Row label="Base URL"><TextInput value={baseUrl} onChange={setBaseUrl} /></Row>
         <Row label="Model" hint="需支持图片输入的视觉/多模态模型">
           <TextInput value={model} onChange={setModel} />
         </Row>
       </div>
-      <Button tone="accent" onClick={save} disabled={!key}>保存</Button>
+      <Button tone="accent" onClick={save} disabled={!key && !configured}>保存</Button>
     </SubPage>
   )
 }
