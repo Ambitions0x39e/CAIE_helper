@@ -83,14 +83,14 @@ onJobEvent((e) => {
       notify(
         'bad',
         e.failures.length === 1
-          ? `${first.question} 批改失败: ${first.error}`
-          : `${e.failures.length} 题批改失败，第一题 ${first.question}: ${first.error}`,
+          ? `${first.question} 批改失败：${first.error}`
+          : `${e.failures.length} 题批改失败，第一个是 ${first.question}：${first.error}`,
       )
     }
   }
   // Both terminal events are shared by every job, so they are read only when
   // they belong to this one — the parse on the first step pushes the same two.
-  else if (e.type === 'error' && e.job === GRADE_JOB) notify('bad', `批改失败: ${e.message}`)
+  else if (e.type === 'error' && e.job === GRADE_JOB) notify('bad', `批改失败：${e.message}`)
   else if (e.type === 'finished' && e.job === GRADE_JOB) set({ grading: false, progress: null })
 })
 

@@ -112,7 +112,7 @@ export function MarkTab({
         ) : step === 2 && (analysis || handedBack) ? (
           <ResultsStep paperId={analysis?.paper_id ?? ''} run={run} />
         ) : (
-          <div className="text-caption text-muted">先在第一步解析一份卷子。</div>
+          <div className="text-caption text-muted">先在「选卷」里解析一份卷子</div>
         )}
       </PushTrack>
     </div>

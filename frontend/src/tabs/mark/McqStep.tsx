@@ -31,7 +31,7 @@ export function McqStep({ analysis }: { analysis: Analysis }) {
   useEffect(
     () =>
       onJobEvent((e) => {
-        if (e.type === 'mcq_progress') notify('warn', `第 ${e.batch}/${e.total} 页…`)
+        if (e.type === 'mcq_progress') notify('warn', `正在识别第 ${e.batch}/${e.total} 页…`)
         else if (e.type === 'mcq_detected') {
           setDetected(e.detected as Record<string, string>)
           setUndetected(e.undetected as string[])
@@ -39,7 +39,7 @@ export function McqStep({ analysis }: { analysis: Analysis }) {
           if (e.undetected.length > 0) {
             notify(
               'warn',
-              `未能检测到 ${e.undetected.length} 题: ${e.undetected.join(', ')}`,
+              `${e.undetected.length} 题没识别出来：${e.undetected.join(', ')}`,
             )
           }
         } else if (e.type === 'error' && e.job === MCQ_JOB) notify('bad', e.message)
@@ -56,11 +56,11 @@ export function McqStep({ analysis }: { analysis: Analysis }) {
   const detect = async () => {
     setBusy(true)
     setScored(null)
-    notify('warn', '正在检测答案…')
+    notify('warn', '正在识别答案…')
     const name = qpPath.split(/[\\/]/).pop() ?? ''
     const r = await (await api()).start_mcq_detection(qpPath, name)
     if (!r.success) {
-      notify('bad', `检测失败: ${r.error ?? ''}`)
+      notify('bad', `识别失败：${r.error ?? ''}`)
       setBusy(false)
     }
   }
@@ -68,12 +68,12 @@ export function McqStep({ analysis }: { analysis: Analysis }) {
   const score = async () => {
     const r = await (await api()).score_mcq(manual)
     if (r.success) setScored(r as typeof scored)
-    else notify('bad', `打分失败: ${r.error ?? ''}`)
+    else notify('bad', `打分失败：${r.error ?? ''}`)
   }
 
   const confirm = async () => {
     const r = await (await api()).confirm_mcq(paperId, manual)
-    notify(r.success ? 'ok' : 'bad', r.success ? '分数已记录' : `记录失败: ${r.error ?? ''}`)
+    notify(r.success ? 'ok' : 'bad', r.success ? '分数已记录' : `记录失败：${r.error ?? ''}`)
   }
 
   /** What each question will actually be scored on. */
@@ -84,17 +84,17 @@ export function McqStep({ analysis }: { analysis: Analysis }) {
 
   return (
     <div className="space-y-4">
-      <div className="text-section font-bold">检测与批改</div>
+      <div className="text-section font-bold">识别与批改</div>
 
       <div className="rounded-ui border border-hairline bg-panel p-4.5 space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          <Button onClick={pick}>选择已批注 QP PDF</Button>
+          <Button onClick={pick}>选择批注过的 QP</Button>
           <span className="min-w-0 flex-1 truncate text-caption text-muted">
             {qpPath ? (qpPath.split(/[\\/]/).pop() ?? '') : '未选择文件'}
           </span>
         </div>
         <Button tone="accent" onClick={detect} disabled={busy || !qpPath}>
-          检测答案
+          识别答案
         </Button>
       </div>
 
@@ -107,7 +107,7 @@ export function McqStep({ analysis }: { analysis: Analysis }) {
                 label="百分比"
                 value={`${((scored.score / Math.max(scored.total, 1)) * 100).toFixed(1)}%`}
               />
-              <Metric label="已检测" value={String(Object.keys(detected).length)} />
+              <Metric label="已识别" value={String(Object.keys(detected).length)} />
             </div>
           )}
 
@@ -116,15 +116,15 @@ export function McqStep({ analysis }: { analysis: Analysis }) {
             <TextInput
               value={paperId}
               onChange={setPaperId}
-              placeholder="记到哪份卷子"
+              placeholder="卷号"
               className="ml-auto w-44"
             />
             <Button tone="accent" onClick={confirm} disabled={!paperId || !scored}>
-              确认并记录分数
+              记录分数
             </Button>
           </div>
 
-          <div className="text-body font-bold">逐题结果:</div>
+          <div className="text-body font-bold">逐题结果</div>
 
           <div
             className="grid gap-1.5"

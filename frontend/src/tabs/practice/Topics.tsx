@@ -56,7 +56,7 @@ export function Topics() {
       .then((r) => {
         if (!live) return
         if (r.success) setTopics(r.topics ?? {})
-        else setTopicError(r.error ?? '取不到 topic')
+        else setTopicError(r.error ?? '拿不到 topic 列表')
       })
       .catch((err) => live && setTopicError(String(err instanceof Error ? err.message : err)))
     return () => {
@@ -85,7 +85,7 @@ export function Topics() {
         />
         <Select
           className="min-w-0 grow-[2] basis-0"
-          label="卷"
+          label="卷子"
           value={component}
           onChange={setComponent}
           options={paperTypes.map((p) => ({ value: p.digit, label: `${p.digit} — ${p.name}` }))}

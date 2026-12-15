@@ -40,8 +40,8 @@ export function ById({ source, prefill = '' }: { source: DownloadSource; prefill
         notify(
           'ok',
           kind === 'downloaded'
-            ? `已下载: ${result.paper_id}`
-            : `已记录 (无PDF): ${result.paper_id}`,
+            ? `已下载 ${result.paper_id}`
+            : `已记录 ${result.paper_id}（未下载 PDF）`,
         )
       } else {
         notify('bad', result.error ?? '未知错误')
@@ -64,7 +64,7 @@ export function ById({ source, prefill = '' }: { source: DownloadSource; prefill
     setSent(result)
     notify(
       result.success ? 'ok' : 'bad',
-      result.success ? `已发送到 ${result.recipient}` : `发送失败: ${result.error}`,
+      result.success ? `已发送到 ${result.recipient}` : `发送失败：${result.error}`,
     )
   }
 
@@ -96,7 +96,7 @@ export function ById({ source, prefill = '' }: { source: DownloadSource; prefill
       {canSend && (
         <div className="flex items-center gap-2">
           <span className="text-caption text-muted">
-            准备发送: {outcome.result.paper_id}
+            {outcome.result.paper_id}
           </span>
           <Button onClick={sendToGoodNotes}>发送到 GoodNotes</Button>
         </div>

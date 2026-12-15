@@ -92,7 +92,7 @@ export function Exports({ navigate }: { navigate?: (intent: Intent) => void }) {
             交回批改
           </Button>
           <Button onClick={() => answers(r.export_id)} disabled={!r.graded_at}>
-            答案
+            导出答案
           </Button>
         </div>
       ))}

@@ -229,7 +229,7 @@ export function Organize({
                 checked={alsoFiles}
                 onChange={(e) => setAlsoFiles(e.target.checked)}
               />
-              连同本地 PDF 一起删
+              同时删除本地 PDF
             </label>
             <Button
               onClick={() => {

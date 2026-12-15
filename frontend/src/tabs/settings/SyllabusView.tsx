@@ -108,7 +108,7 @@ export function SyllabusView({ onBack }: { onBack: () => void }) {
       const r = await a.import_syllabus(path)
       notify(
         r.success ? 'ok' : 'bad',
-        r.success ? `已导入 ${r.subject_id} 的 syllabus` : `导入失败: ${r.error ?? ''}`,
+        r.success ? `已导入 ${r.subject_id} 的 syllabus` : `导入失败：${r.error ?? ''}`,
       )
     } finally {
       setImporting(false)
@@ -136,7 +136,7 @@ export function SyllabusView({ onBack }: { onBack: () => void }) {
           去 pastpapers 下载
         </Button>
         <Button onClick={importPdf} disabled={importing}>
-          {importing ? '解析中…' : '选择 syllabus PDF'}
+          {importing ? '解析中…' : '导入 syllabus PDF'}
         </Button>
       </div>
 
@@ -144,7 +144,7 @@ export function SyllabusView({ onBack }: { onBack: () => void }) {
         <div className="text-caption text-muted">读取中…</div>
       ) : items.length === 0 ? (
         <div className="rounded-ui border border-hairline bg-panel p-6 text-caption text-muted">
-          还没有解析过任何 syllabus。
+          还没有导入 syllabus。
         </div>
       ) : (
         <div className="rounded-ui border border-hairline bg-panel">

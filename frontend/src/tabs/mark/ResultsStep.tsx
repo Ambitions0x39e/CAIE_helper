@@ -104,7 +104,7 @@ export function ResultsStep({
     if (r.success) {
       notify('ok', '分数已记录')
     } else {
-      notify('bad', `记录失败: ${r.error ?? ''}`)
+      notify('bad', `记录失败：${r.error ?? ''}`)
     }
   }
 
@@ -135,8 +135,8 @@ export function ResultsStep({
         <div className="space-y-1">
           <div className="text-caption tabular-nums text-muted">
             {progress.fetching
-              ? `正在获取 ${progress.fetching} 大纲…`
-              : `正在批改… ${progress.done}/${progress.total}`}
+              ? `正在获取 ${progress.fetching} 的 syllabus…`
+              : `正在批改 ${progress.done}/${progress.total}`}
           </div>
           <div className="h-1 overflow-hidden rounded bg-hairline">
             <div
@@ -198,7 +198,7 @@ export function ResultsStep({
             <TextInput
               value={paperId}
               onChange={setPaperId}
-              placeholder="记到哪份卷子"
+              placeholder="卷号"
               className="ml-auto w-48"
             />
           )}
@@ -208,7 +208,7 @@ export function ResultsStep({
             disabled={whole && !paperId}
             className={whole ? '' : 'ml-auto'}
           >
-            确认并记录分数
+            记录分数
           </Button>
         </div>
       )}
@@ -238,7 +238,7 @@ export function ResultsStep({
             )}
 
             <label className="flex items-center gap-2 text-caption text-muted">
-              调分
+              改分
               <TextInput
                 value={overrides[keyOf(detail)] ?? ''}
                 placeholder={String(detail.total)}

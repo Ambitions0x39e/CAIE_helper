@@ -70,7 +70,7 @@ function TopicPicker({
 
   if (topics === undefined) return null
   if (topics === null) {
-    return <span className="text-caption text-faint">这份卷子没有可选 topic</span>
+    return <span className="text-caption text-faint">这份卷子没有 topic 列表</span>
   }
 
   return (
@@ -203,7 +203,7 @@ export function Mistakes({ intent }: { intent?: Intent | null }) {
     notify(
       warned.length ? 'warn' : 'ok',
       warned.length
-        ? `已导出 → ${r.path}；${warned.length} 项未包含: ${warned.join('；')}`
+        ? `已导出 → ${r.path}；${warned.length} 题没导出：${warned.join('；')}`
         : `已导出 → ${r.path}`,
     )
   }
@@ -290,7 +290,7 @@ export function Mistakes({ intent }: { intent?: Intent | null }) {
                   <span className="text-caption text-faint">{open ? '▾' : '▸'}</span>
                   <span className="tabular-nums">{key}</span>
                   <span className="ml-auto text-caption text-muted tabular-nums">
-                    {rows.length} 题 · 丢 {lost}
+                    {rows.length} 题 · 丢 {lost} 分
                   </span>
                 </button>
               </div>

@@ -60,7 +60,7 @@ export function Gt({ source }: { source: DownloadSource }) {
       // pulls in are ordinary QPs and follow the tab's source.
       const dl = await a.download_paper(gtPaperId(session), 'CIEFrank')
       if (!dl.success || !dl.qp_path) {
-        notify('bad', `下载失败: ${dl.error ?? '没有拿到文件路径'}`)
+        notify('bad', `下载失败：${dl.error ?? '没拿到文件'}`)
         return
       }
       const parsed = await a.parse_gt(dl.qp_path, sessionCode(session))
@@ -69,7 +69,7 @@ export function Gt({ source }: { source: DownloadSource }) {
         return
       }
       setDoc(parsed)
-      notify('ok', `已下载: ${gtPaperId(session)}`)
+      notify('ok', `已下载 ${gtPaperId(session)}`)
     } catch (err) {
       notify('bad', String(err instanceof Error ? err.message : err))
     } finally {
@@ -103,7 +103,7 @@ export function Gt({ source }: { source: DownloadSource }) {
       notify(
         failures.length ? 'bad' : 'ok',
         failures.length
-          ? `${failures.length}/${selectedPapers.length} 份失败 — ${failures[0]}`
+          ? `${selectedPapers.length} 份里有 ${failures.length} 份失败：${failures[0]}`
           : `已下载 ${selectedPapers.length} 份`,
       )
       refreshOnDisk()
@@ -123,8 +123,8 @@ export function Gt({ source }: { source: DownloadSource }) {
         <>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-caption text-muted">
-              共 {doc.options.length} 个 option · 已勾选 {picked.size}
-              {selectedPapers.length > 0 && `，合计 ${selectedPapers.length} 份卷子`}
+              {doc.options.length} 个 option，已选 {picked.size} 个
+              {selectedPapers.length > 0 && `，共 ${selectedPapers.length} 份卷子`}
             </span>
             <Button
               tone="accent"

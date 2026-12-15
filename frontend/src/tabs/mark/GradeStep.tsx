@@ -38,7 +38,7 @@ export function GradeStep({
           {analysis.total_pages ? ` · 答卷 ${analysis.total_pages} 页` : ''}
         </span>
         <Button onClick={() => setPicked(new Set(questionIds))}>全选</Button>
-        <Button onClick={() => setPicked(new Set())}>全不选</Button>
+        <Button onClick={() => setPicked(new Set())}>清空</Button>
         <Button
           tone="accent"
           onClick={() => onStart(questionIds.filter((q) => picked.has(q)))}

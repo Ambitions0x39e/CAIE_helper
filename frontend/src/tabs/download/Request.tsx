@@ -107,12 +107,12 @@ export function Request({ source }: { source: DownloadSource }) {
       const a = await api()
       const result = await a.query_session(session.syllabus, session.year, session.season)
       if (!result.success) {
-        notify('bad', `查询失败: ${result.error}`)
+        notify('bad', `查询失败：${result.error}`)
         setStatus(null)
         return
       }
       if (result.entries.length === 0) {
-        setStatus('这个考季没有查到任何文件')
+        setStatus('这个考季没有文件')
         return
       }
       setEntries(result.entries)
@@ -160,7 +160,7 @@ export function Request({ source }: { source: DownloadSource }) {
           ok++
           done.add(entry.paper_id)
           if (dl.insert_error) {
-            warned.push(`${entry.paper_id} 的 insert 没下到: ${dl.insert_error}`)
+            warned.push(`${entry.paper_id} 的 insert 没下到：${dl.insert_error}`)
           }
         } else if (dl.duplicate_of) {
           duplicates.push(`${entry.paper_id} 和 ${dl.duplicate_of}`)
@@ -188,7 +188,7 @@ export function Request({ source }: { source: DownloadSource }) {
       if (failed.length > 0) {
         notify(
           'bad',
-          failed.length === 1 ? failed[0] : `${failed.length} 份失败 — ${failed[0]}`,
+          failed.length === 1 ? failed[0] : `${failed.length} 份失败：${failed[0]}`,
         )
       } else if (duplicates.length > 0) {
         notify('warn', `${duplicates.join('、')} 是同一份卷子，只保留了前一份`)
@@ -233,7 +233,7 @@ export function Request({ source }: { source: DownloadSource }) {
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-caption text-muted">
             {status ??
-              `共 ${entries?.length ?? 0} 个文件，${selectable.length} 份可下载 · 已勾选 ${picked.size}`}
+              `${entries?.length ?? 0} 个文件，${selectable.length} 份可下载，已选 ${picked.size} 份`}
           </span>
           {entries && (
             <>
@@ -300,7 +300,7 @@ export function Request({ source }: { source: DownloadSource }) {
                     <div key={entry.paper_id}>
                       <Row entry={entry} />
                       <Leaf
-                        text={hasMs ? ms : '（没有对应 MS）'}
+                        text={hasMs ? ms : '没有 MS'}
                         last={!entry.has_insert}
                       />
                       {entry.has_insert && (

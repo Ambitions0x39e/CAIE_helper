@@ -48,9 +48,9 @@ function fileName(path: string): string {
 function parsedSummary(a: Analysis): string {
   const total = Object.keys(a.questions ?? {}).length
   const answer = a.total_pages
-    ? `；答卷 ${a.total_pages} 页，识别 ${a.matched?.length ?? 0}/${total} 题`
+    ? `；答卷 ${a.total_pages} 页，定位到 ${a.matched?.length ?? 0}/${total} 题`
     : ''
-  return `已解析 ${a.paper_id} — 共 ${total} 题，总分 ${a.total_marks}${answer}`
+  return `已解析 ${a.paper_id}：${total} 题，满分 ${a.total_marks}${answer}`
 }
 
 export function SetupStep({
@@ -102,14 +102,14 @@ export function SetupStep({
         setProgress((p) => nextProgress(p, e))
         if (e.type === 'ms_cache') setCached(e.cached)
         else if (e.type === 'scan') {
-          if (!e.ok) notify('bad', `答卷分析失败: ${e.error}`)
+          if (!e.ok) notify('bad', `答卷分析失败：${e.error}`)
         } else if (e.type === 'analysis') {
           const parsed = e as unknown as Analysis
           notify('ok', parsedSummary(parsed))
           onAnalysed(parsed)
         } else if (e.type === 'error' && e.job === PARSE_JOB) {
           setProgress((p) => ({ ...p, failed: true }))
-          notify('bad', `解析失败: ${e.message}`)
+          notify('bad', `解析失败：${e.message}`)
         } else if (e.type === 'finished' && e.job === PARSE_JOB) setBusy(false)
       }),
     [onAnalysed],
@@ -172,7 +172,7 @@ export function SetupStep({
       force,
     )
     if (!r.success) {
-      notify('bad', `解析失败: ${r.error ?? ''}`)
+      notify('bad', `解析失败：${r.error ?? ''}`)
       setProgress((p) => ({ ...p, failed: true }))
       setBusy(false)
     }
@@ -180,7 +180,7 @@ export function SetupStep({
 
   return (
     <div className="space-y-4">
-      <div className="text-section font-bold">选择试卷与答卷</div>
+      <div className="text-section font-bold">选择试卷和答卷</div>
 
       <div className="space-y-4 rounded-ui border border-hairline bg-panel p-4.5">
         <div className="flex flex-wrap items-center gap-5">
@@ -189,7 +189,7 @@ export function SetupStep({
             value="downloaded"
             current={source}
             onChange={setSource}
-            label="从已下载试卷"
+            label="已下载的试卷"
           />
           <Radio
             name="ms-source"
@@ -203,7 +203,7 @@ export function SetupStep({
         {source === 'downloaded' ? (
           papers.length === 0 ? (
             <div className="text-body text-muted">
-              没有包含 Mark Scheme 的已下载试卷
+              已下载的试卷里没有带 Mark Scheme 的
             </div>
           ) : (
             <div className="flex items-end gap-3">
@@ -219,7 +219,7 @@ export function SetupStep({
               />
               <Select
                 className="min-w-0 flex-1"
-                label="选择试卷"
+                label="试卷"
                 value={chosenId}
                 onChange={setPaperId}
                 options={filtered.map((id) => ({ value: id, label: id }))}
@@ -229,7 +229,7 @@ export function SetupStep({
         ) : (
           <div className="flex flex-wrap items-center gap-2">
             <Button onClick={() => pick(setUploadPath)}>
-              选择 MS PDF 文件
+              选择 MS PDF
             </Button>
             <span className="min-w-0 flex-1 truncate text-caption text-muted">
               {uploadPath ? fileName(uploadPath) : '未选择文件'}
@@ -265,7 +265,7 @@ export function SetupStep({
 
         {!isMcq && (
           <label className="block w-50">
-            <span className="block text-caption text-muted">MS 内容起始页</span>
+            <span className="block text-caption text-muted">MS 起始页</span>
             <TextInput
               value={startPage}
               onChange={setStartPage}
@@ -278,7 +278,7 @@ export function SetupStep({
 
         <div className="flex flex-wrap items-center gap-2">
           <Button onClick={() => pick(setAnswerPath)}>
-            {isMcq ? '选择已批注 QP PDF' : '选择答卷 PDF'}
+            {isMcq ? '选择批注过的 QP' : '选择答卷 PDF'}
           </Button>
           <span className="min-w-0 flex-1 truncate text-caption text-muted">
             {answerPdf ? fileName(answerPdf) : '未选择文件'}
@@ -288,7 +288,7 @@ export function SetupStep({
         {/* Stays on the page rather than going out as a toast: it is the
             standing reason the button below is dead, not news. */}
         {!isMcq && !graderReady && (
-          <div className="text-caption text-warn">请先在设置中配置 Grader API 凭证。</div>
+          <div className="text-caption text-warn">还没配置 Grader API</div>
         )}
 
         <div className="flex flex-wrap items-center gap-3">
@@ -303,12 +303,12 @@ export function SetupStep({
             onClick={() => parse(false)}
             disabled={!canParse}
           >
-            {answerPdf && !isMcq ? '解析 Mark Scheme 与答卷' : '解析 Mark Scheme'}
+            {answerPdf && !isMcq ? '解析 Mark Scheme 和答卷' : '解析 Mark Scheme'}
           </StepButton>
           {analysis?.ready && cached && !busy && (
             <span className="ml-auto flex items-center gap-1.5 rounded-full border border-hairline
                              bg-raised py-1 pl-3 pr-1.5 text-caption">
-              此结果来自缓存
+              用的是缓存结果
               <Button onClick={() => parse(true)} disabled={!canParse}>
                 重新解析
               </Button>
