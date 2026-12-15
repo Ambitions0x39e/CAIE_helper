@@ -642,21 +642,33 @@ def env_file(tmp_path, monkeypatch) -> Path:
     monkeypatch.setitem(GraderConfig.model_config, "env_file", str(path))
     monkeypatch.setitem(MailConfig.model_config, "env_file", str(path))
     for name in ("GRADER_API_KEY", "GRADER_BASE_URL", "GRADER_MODEL",
+                 "GRADER_DPI", "GRADER_ENABLE_THINKING",
                  "SENDER_APP_PASSWORD", "SENDER_EMAIL", "GOODNOTES_EMAIL"):
         monkeypatch.delenv(name, raising=False)
     return path
 
 
 def test_blank_api_key_keeps_the_stored_one(api: Api, env_file: Path) -> None:
-    assert api.save_grader_settings("sk-1", "", "m1")["success"]
-    assert api.save_grader_settings("", "", "m2")["success"]
+    assert api.save_grader_settings("sk-1", "", "m1", 200, False)["success"]
+    assert api.save_grader_settings("", "", "m2", 200, False)["success"]
     text = env_file.read_text()
     assert "GRADER_API_KEY=sk-1" in text
     assert "GRADER_MODEL=m2" in text
 
 
+def test_dpi_and_thinking_round_trip(api: Api, env_file: Path) -> None:
+    assert api.save_grader_settings("sk-1", "", "m1", 300, True)["success"]
+    out = api.grader_settings()
+    assert out["dpi"] == 300
+    assert out["enable_thinking"] is True
+
+
+def test_dpi_out_of_range_is_refused(api: Api, env_file: Path) -> None:
+    assert not api.save_grader_settings("sk-1", "", "m1", 1000, False)["success"]
+
+
 def test_blank_api_key_with_nothing_stored_is_refused(api: Api, env_file: Path) -> None:
-    r = api.save_grader_settings("", "", "m1")
+    r = api.save_grader_settings("", "", "m1", 200, False)
     assert r == {"success": False, "error": "API Key 没填"}
     assert not env_file.exists()
 

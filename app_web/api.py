@@ -1171,7 +1171,7 @@ class Api:
         }
 
     def save_grader_settings(
-        self, api_key: str, base_url: str, model: str,
+        self, api_key: str, base_url: str, model: str, dpi: int, enable_thinking: bool,
     ) -> Payload:
         # Same rule as the mail password: blank keeps the stored key.
         if not api_key:
@@ -1184,6 +1184,8 @@ class Api:
                 api_key=api_key,
                 base_url=base_url or _DEFAULT_BASE_URL,
                 model=model or "qwen3.6-flash",
+                dpi=dpi,
+                enable_thinking=enable_thinking,
             )
             config.save_to_env()
         except ValidationError as exc:

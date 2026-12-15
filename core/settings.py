@@ -104,6 +104,8 @@ class GraderConfig(BaseSettings):
             "GRADER_API_KEY": self.api_key.get_secret_value(),
             "GRADER_BASE_URL": self.base_url,
             "GRADER_MODEL": self.model,
+            "GRADER_DPI": str(self.dpi),
+            "GRADER_ENABLE_THINKING": str(self.enable_thinking).lower(),
         }
 
         _write_env(new_values)
