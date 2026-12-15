@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { Intent } from '../../lib/commands'
+import { downloadSource, type Intent } from '../../lib/commands'
 import type { DownloadSource } from '../../lib/types'
 import { PushTrack } from '../../ui/PushTrack'
 import { SegmentedStrip } from '../../ui/SegmentedStrip'
@@ -19,7 +19,7 @@ const VIEWS = [
 
 type ViewId = (typeof VIEWS)[number]['id']
 
-const SOURCES = [
+export const SOURCES = [
   { id: 'CIEFrank', label: 'CIEFrank' },
   { id: 'PapaCambridge', label: 'PapaCambridge' },
 ] as const satisfies readonly { id: DownloadSource; label: string }[]
@@ -38,7 +38,7 @@ export function DownloadTab({
   // Owned by the tab rather than by 按 ID 下载: it says where every download on
   // this tab is fetched from, so it belongs beside the view nav, not inside one
   // of the views.
-  const [source, setSource] = useState<DownloadSource>('CIEFrank')
+  const [source, setSource] = useState<DownloadSource>(downloadSource)
   const index = VIEWS.findIndex((v) => v.id === view)
 
   const go = (id: ViewId) => {

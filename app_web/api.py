@@ -32,7 +32,7 @@ from urllib.parse import urlparse
 import webview
 from pydantic import ValidationError
 
-from app_web.jobs import main_window, push, start
+from app_web.jobs import main_window, push, running, start
 from core.config_store import ConfigStore
 from core.errors import describe
 from core.gt_parser import GTParser
@@ -1168,10 +1168,33 @@ class Api:
             "model": c.model,
             "dpi": c.dpi,
             "enable_thinking": c.enable_thinking,
+            "concurrency": c.concurrency,
         }
 
+    def cache_sizes(self) -> dict[str, int]:
+        """Bytes on disk under each cache directory."""
+        return {
+            name: sum(f.stat().st_size for f in path.rglob("*") if f.is_file())
+            for name, path in app_settings.cache_dirs.items()
+        }
+
+    def clear_cache(self, name: str) -> Payload:
+        path = app_settings.cache_dirs.get(name)
+        if path is None:
+            return {"success": False, "error": f"没有叫 {name} 的缓存"}
+        if (job := running()) is not None:
+            return {"success": False, "error": f"{job} 还在进行中，请稍候"}
+        try:
+            if path.exists():
+                shutil.rmtree(path)
+            path.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            return {"success": False, "error": f"清除失败：{describe(exc)}"}
+        return {"success": True}
+
     def save_grader_settings(
-        self, api_key: str, base_url: str, model: str, dpi: int, enable_thinking: bool,
+        self, api_key: str, base_url: str, model: str,
+        dpi: int, enable_thinking: bool, concurrency: int,
     ) -> Payload:
         # Same rule as the mail password: blank keeps the stored key.
         if not api_key:
@@ -1186,6 +1209,7 @@ class Api:
                 model=model or "qwen3.6-flash",
                 dpi=dpi,
                 enable_thinking=enable_thinking,
+                concurrency=concurrency,
             )
             config.save_to_env()
         except ValidationError as exc:

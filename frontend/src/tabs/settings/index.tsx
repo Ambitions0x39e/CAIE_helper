@@ -3,6 +3,8 @@ import { ChevronRight } from 'lucide-react'
 import type { Intent } from '../../lib/commands'
 import { PushTrack } from '../../ui/PushTrack'
 import { About } from './About'
+import { CacheView } from './CacheView'
+import { DownloadView } from './DownloadView'
 import { GraderView } from './GraderView'
 import { MailView } from './MailView'
 import { PaletteView } from './PaletteView'
@@ -13,6 +15,8 @@ const PAGES = [
   { id: 'mail', label: 'SMTP / GoodNotes' },
   { id: 'grader', label: 'Grader API' },
   { id: 'syllabus', label: '已存 syllabus' },
+  { id: 'download', label: '下载' },
+  { id: 'cache', label: '缓存' },
   { id: 'theme', label: '主题' },
   { id: 'palette', label: '命令面板' },
   { id: 'about', label: '关于' },
@@ -72,6 +76,10 @@ export function SettingsTab({
         <GraderView onBack={back} />
       ) : page === 'syllabus' ? (
         <SyllabusView onBack={back} />
+      ) : page === 'download' ? (
+        <DownloadView onBack={back} />
+      ) : page === 'cache' ? (
+        <CacheView onBack={back} />
       ) : page === 'theme' ? (
         <ThemeView onBack={back} />
       ) : page === 'palette' ? (

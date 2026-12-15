@@ -162,9 +162,11 @@ class TestSummariseScores:
 
 @dataclass
 class _FakeConfig:
-    """Stands in for GraderConfig — grade_sheet only reads ``dpi``."""
+    """Stands in for GraderConfig — grade_sheet only reads ``dpi`` and
+    ``concurrency``."""
 
     dpi: int = 200
+    concurrency: int = 4
 
 
 class _FakeRenderer:

@@ -86,13 +86,6 @@ class GradeOutcome:
         return not self.failures
 
 
-# Caps how many questions render/grade at once. Each slot holds an HTTP
-# round trip open for up to the configured timeout (120-300s) — this bounds
-# load on the API and the render RPC, not CPU, so it doesn't need to track
-# core count.
-_MAX_CONCURRENT_QUESTIONS = 4
-
-
 def grade_sheet(
     *,
     config: GraderConfig,
@@ -102,7 +95,6 @@ def grade_sheet(
     renderer: Renderer,
     on_progress: Callable[[int, int, str], None] | None = None,
     on_result: Callable[[QuestionResult], None] | None = None,
-    max_workers: int = _MAX_CONCURRENT_QUESTIONS,
 ) -> GradeOutcome:
     """Grade every item concurrently, rendering its clips or pages.
 
@@ -195,7 +187,7 @@ def grade_sheet(
             if on_progress is not None:
                 on_progress(done, total, qid)
 
-    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+    with ThreadPoolExecutor(max_workers=config.concurrency) as pool:
         list(pool.map(_grade_one, range(total)))
 
     outcome.results = [results[i] for i in range(total) if i in results]

@@ -1,4 +1,4 @@
-import type { PaperRecord } from './types'
+import type { DownloadSource, PaperRecord } from './types'
 
 export type TabId = 'download' | 'manage' | 'practice' | 'mark' | 'settings'
 
@@ -64,6 +64,8 @@ export const COMMANDS: readonly Command[] = [
   { id: 'st.mail', group: '设置', label: 'SMTP / GoodNotes', keys: ['mail', 'gn'], intent: { tab: 'settings', view: 'mail' } },
   { id: 'st.grader', group: '设置', label: 'Grader API', keys: ['api', 'key'], intent: { tab: 'settings', view: 'grader' } },
   { id: 'st.syllabus', group: '设置', label: '已存 syllabus', keys: ['syllabus', 'kg'], intent: { tab: 'settings', view: 'syllabus' } },
+  { id: 'st.download', group: '设置', label: '下载', keys: ['download', 'source', 'xz'], intent: { tab: 'settings', view: 'download' } },
+  { id: 'st.cache', group: '设置', label: '缓存', keys: ['cache', 'clear', 'hc'], intent: { tab: 'settings', view: 'cache' } },
   { id: 'st.about', group: '设置', label: '关于', keys: ['about', 'version'], intent: { tab: 'settings', view: 'about' } },
   // Takes you to 关于; it does not press the button for you.
   { id: 'st.update', group: '设置', label: '检查更新', keys: ['update', 'upgrade'], intent: { tab: 'settings', view: 'about' } },
@@ -183,6 +185,16 @@ export function setEmptyMode(mode: EmptyMode): void {
 export type Theme = 'system' | 'light' | 'dark'
 
 const THEME_KEY = 'cie.theme'
+
+const SOURCE_KEY = 'cie.download.source'
+
+export function downloadSource(): DownloadSource {
+  return read<DownloadSource>(SOURCE_KEY, 'CIEFrank') === 'PapaCambridge' ? 'PapaCambridge' : 'CIEFrank'
+}
+
+export function setDownloadSource(s: DownloadSource): void {
+  write(SOURCE_KEY, s)
+}
 
 export function theme(): Theme {
   const t = read<Theme>(THEME_KEY, 'system')

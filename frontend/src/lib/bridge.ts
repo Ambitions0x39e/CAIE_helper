@@ -110,10 +110,15 @@ export interface PyApi {
     model?: string
     dpi?: number
     enable_thinking?: boolean
+    concurrency?: number
   }>
   save_grader_settings(
-    api_key: string, base_url: string, model: string, dpi: number, enable_thinking: boolean,
+    api_key: string, base_url: string, model: string,
+    dpi: number, enable_thinking: boolean, concurrency: number,
   ): Promise<SimpleResult>
+  /** Bytes on disk per cache, keyed by the id `clear_cache` takes. */
+  cache_sizes(): Promise<Record<string, number>>
+  clear_cache(name: string): Promise<SimpleResult>
   syllabuses_stored(): Promise<{
     subject_id: string; topic_count: number; components: string[]; path: string
   }[]>

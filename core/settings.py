@@ -90,6 +90,10 @@ class GraderConfig(BaseSettings):
     model: str = "qwen3.6-flash"
     dpi: int = Field(default=200, ge=72, le=600)
     enable_thinking: bool = False
+    # How many questions render/grade at once. Each slot holds an HTTP round
+    # trip open for up to the grader timeout (120-300s), so this bounds load
+    # on the API, not CPU.
+    concurrency: int = Field(default=4, ge=1, le=16)
 
     @classmethod
     def try_load(cls) -> GraderConfig | None:
@@ -106,6 +110,7 @@ class GraderConfig(BaseSettings):
             "GRADER_MODEL": self.model,
             "GRADER_DPI": str(self.dpi),
             "GRADER_ENABLE_THINKING": str(self.enable_thinking).lower(),
+            "GRADER_CONCURRENCY": str(self.concurrency),
         }
 
         _write_env(new_values)
@@ -182,6 +187,18 @@ class AppSettings(BaseSettings):
     def exports_dir(self) -> Path:
         """One ``.cpd`` per exported practice set or batch of mistakes."""
         return self.base_dir / "exports"
+
+    @property
+    def cache_dirs(self) -> dict[str, Path]:
+        """What a cache sweep may empty: each is rebuilt on its next use.
+        ``.cache/syllabus`` is left out: it may still hold parsed syllabuses
+        that ``load_syllabus`` has not migrated yet."""
+        return {
+            "ms": self.ms_cache_dir,
+            "topics": self.topic_cache_dir,
+            "gt": self.gt_cache_dir,
+            "questions": self.question_cache_dir,
+        }
 
     def init_dirs(self) -> None:
         """Create required directories if they don't exist."""

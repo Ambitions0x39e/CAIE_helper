@@ -67,6 +67,11 @@ def push(event: dict[str, Any]) -> None:
         _log.debug("push failed for %s", event.get("type"), exc_info=True)
 
 
+def running() -> str | None:
+    """The job in progress, if any."""
+    return _running
+
+
 def start(name: str, work: Callable[[], None]) -> dict[str, Any]:
     """Run *work* on a worker thread, or report that one is already running.
 
