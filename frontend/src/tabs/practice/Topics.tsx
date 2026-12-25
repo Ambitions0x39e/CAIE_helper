@@ -74,7 +74,7 @@ export function Topics() {
     startPractice(subject, component, Number(fromYear), fromSeason, Number(toYear), toSeason, [...picked])
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div className="flex items-end gap-2">
         <Select
           className="min-w-0 grow-[3] basis-0"
@@ -111,18 +111,22 @@ export function Topics() {
 
       {topicError && <div className="text-caption text-warn">{topicError}</div>}
       {topics && (
-        <div className="flex flex-wrap gap-1.5">
+        <div
+          className="grid gap-x-5 gap-y-1.5 border-t border-hairline pt-5"
+          style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(16rem, 1fr))' }}
+        >
           {Object.entries(topics).map(([id, name]) => (
-            <button
-              key={id}
-              onClick={() => toggle(id)}
-              aria-pressed={picked.has(id)}
-              disabled={busy}
-              className={`rounded-ui border border-hairline px-2 py-0.5 text-caption
-                          ${picked.has(id) ? 'bg-accent text-on-accent' : 'bg-panel text-muted hover:text-ink'}`}
-            >
-              {id} {name}
-            </button>
+            <label key={id} className="flex items-baseline gap-2">
+              <input
+                type="checkbox"
+                checked={picked.has(id)}
+                onChange={() => toggle(id)}
+                disabled={busy}
+              />
+              <span>
+                {name} <span className="text-caption text-muted tabular-nums">{id}</span>
+              </span>
+            </label>
           ))}
         </div>
       )}

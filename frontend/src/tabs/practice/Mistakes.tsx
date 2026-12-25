@@ -213,15 +213,11 @@ export function Mistakes({ intent }: { intent?: Intent | null }) {
   }
 
   if (records.length === 0) {
-    return (
-      <div className="rounded-ui border border-hairline bg-panel p-6 text-caption text-muted">
-        还没有错题。
-      </div>
-    )
+    return <div className="text-caption text-muted">还没有错题。</div>
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-3">
         <SegmentedStrip items={VIEWS} value={view} onChange={setView} />
         <span className="ml-auto text-caption text-muted tabular-nums">
@@ -267,15 +263,15 @@ export function Mistakes({ intent }: { intent?: Intent | null }) {
         </div>
       )}
 
-      <div className="space-y-2">
+      <div className="border-t border-hairline pt-3">
         {groups.map(([key, rows]) => {
           const lost = rows.reduce((s, [, r]) => s + (r.max_score - r.score), 0)
           const open = openGroups.has(key)
           const indices = rows.map(([i]) => i)
           const allPicked = indices.every((i) => picked.has(i))
           return (
-            <div key={key} className="rounded-ui border border-hairline bg-panel">
-              <div className="flex w-full items-center gap-2 p-2.5">
+            <div key={key}>
+              <div className="flex w-full items-center gap-2 rounded-ui px-2 py-1.5 hover:bg-raised">
                 <input
                   type="checkbox"
                   checked={allPicked}
@@ -285,58 +281,51 @@ export function Mistakes({ intent }: { intent?: Intent | null }) {
                 <button
                   onClick={() => toggleGroup(key)}
                   aria-expanded={open}
-                  className="flex flex-1 items-center gap-2 text-left"
+                  className="flex flex-1 items-baseline gap-2 text-left"
                 >
                   <span className="text-caption text-faint">{open ? '▾' : '▸'}</span>
-                  <span className="tabular-nums">{key}</span>
-                  <span className="ml-auto text-caption text-muted tabular-nums">
+                  <span className="font-semibold tabular-nums">{key}</span>
+                  <span className="text-caption text-muted tabular-nums">
                     {rows.length} 题 · 丢 {lost} 分
                   </span>
                 </button>
               </div>
               {open && (
-                <div className="border-t border-hairline">
+                <div className="pb-4 pl-5">
                   <table className="w-full border-collapse text-body">
-                    <thead>
-                      <tr className="border-b border-hairline text-caption text-muted">
-                        <th className="w-8 p-2" />
-                        <th className="p-2.5 text-left font-normal">题号</th>
-                        {view === 'paper' && (
-                          <th className="p-2.5 text-left font-normal">Topic</th>
-                        )}
-                        {view === 'topic' && (
-                          <th className="p-2.5 text-left font-normal">卷号</th>
-                        )}
-                        <th className="p-2.5 text-right font-normal">得分</th>
-                        <th className="p-2.5 text-left font-normal">评语</th>
+                    <thead className="sr-only">
+                      <tr>
+                        <th />
+                        <th>题号</th>
+                        <th>得分</th>
+                        <th>{view === 'paper' ? 'Topic' : '卷号'}</th>
+                        <th>评语</th>
                       </tr>
                     </thead>
                     <tbody>
                       {rows.map(([i, r]) => (
-                        <tr
-                          key={i}
-                          className={`border-b border-hairline last:border-0 align-top
-                                      ${picked.has(i) ? 'bg-raised' : ''}`}
-                        >
-                          <td className="p-2">
+                        <tr key={i} className="align-baseline hover:bg-raised">
+                          <td className="w-8 px-2 py-1.5">
                             <input
                               type="checkbox"
                               checked={picked.has(i)}
                               onChange={() => toggleRow(i)}
                             />
                           </td>
-                          <td className="p-2.5 tabular-nums">{r.question_id}</td>
-                          <td className="p-2 text-muted">
+                          <td className="min-w-14 whitespace-nowrap px-2 py-1.5 tabular-nums">
+                            {r.question_id}
+                          </td>
+                          <td className="min-w-14 whitespace-nowrap px-2 py-1.5 tabular-nums">
+                            {r.score}/{r.max_score}
+                          </td>
+                          <td className="min-w-50 px-2 py-1.5 text-caption text-muted">
                             {view === 'paper' ? (
                               <TopicPicker record={r} onDone={load} />
                             ) : (
                               r.paper_id
                             )}
                           </td>
-                          <td className="p-2.5 text-right tabular-nums">
-                            {r.score} / {r.max_score}
-                          </td>
-                          <td className="selectable p-2 text-caption text-muted">
+                          <td className="selectable w-full px-2 py-1.5 text-caption text-muted">
                             {r.comment}
                           </td>
                         </tr>

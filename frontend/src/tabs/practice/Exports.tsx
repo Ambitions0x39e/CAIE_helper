@@ -69,30 +69,31 @@ export function Exports({ navigate }: { navigate?: (intent: Intent) => void }) {
     return <div className="text-caption text-muted">读取中…</div>
   }
   if (records.length === 0) {
-    return (
-      <div className="rounded-ui border border-hairline bg-panel p-6 text-caption text-muted">
-        还没有导出记录。
-      </div>
-    )
+    return <div className="text-caption text-muted">还没有导出记录。</div>
   }
 
   return (
-    <div className="divide-y divide-hairline rounded-ui border border-hairline bg-panel">
+    <div className="border-t border-hairline pt-3">
       {records.map((r) => (
-        <div key={r.export_id} className="flex items-center gap-3 p-2.5">
+        <div
+          key={r.export_id}
+          className="group flex items-center gap-3 rounded-ui px-2 py-1.5 hover:bg-raised"
+        >
           <span className="min-w-0 truncate tabular-nums">{r.title}</span>
-          <span className="ml-auto shrink-0 text-caption text-muted tabular-nums">
+          <span className="shrink-0 text-caption text-muted tabular-nums">
             {when(r.created_at)} · {r.question_count} 题 · {r.graded_at ? '已批改' : '未交回'}
           </span>
-          <Button onClick={() => saveBlank(r.export_id)}>保存空白卷</Button>
-          {mailReady && (
-            <Button onClick={() => sendToGoodNotes(r.export_id)}>发送到 GoodNotes</Button>
-          )}
-          <Button tone="accent" onClick={() => handBack(r)}>
+          <div className="ml-auto flex shrink-0 gap-2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+            <Button onClick={() => saveBlank(r.export_id)}>保存空白卷</Button>
+            {mailReady && (
+              <Button onClick={() => sendToGoodNotes(r.export_id)}>发送到 GoodNotes</Button>
+            )}
+            <Button onClick={() => answers(r.export_id)} disabled={!r.graded_at}>
+              导出答案
+            </Button>
+          </div>
+          <Button tone="accent" onClick={() => handBack(r)} className="shrink-0">
             交回批改
-          </Button>
-          <Button onClick={() => answers(r.export_id)} disabled={!r.graded_at}>
-            导出答案
           </Button>
         </div>
       ))}
