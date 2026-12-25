@@ -83,16 +83,14 @@ export function McqStep({ analysis }: { analysis: Analysis }) {
   const hasDetection = Object.keys(detected).length > 0 || undetected.length > 0
 
   return (
-    <div className="space-y-4">
-      <div className="text-section font-bold">识别与批改</div>
+    <div className="space-y-5">
+      <div className="text-section font-semibold">识别与批改</div>
 
-      <div className="rounded-ui border border-hairline bg-panel p-4.5 space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Button onClick={pick}>选择批注过的 QP</Button>
-          <span className="min-w-0 flex-1 truncate text-caption text-muted">
-            {qpPath ? (qpPath.split(/[\\/]/).pop() ?? '') : '未选择文件'}
-          </span>
-        </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button onClick={pick}>选择批注过的 QP</Button>
+        <span className="min-w-0 flex-1 truncate text-caption text-muted">
+          {qpPath ? (qpPath.split(/[\\/]/).pop() ?? '') : '未选择文件'}
+        </span>
         <Button tone="accent" onClick={detect} disabled={busy || !qpPath}>
           识别答案
         </Button>
@@ -100,34 +98,30 @@ export function McqStep({ analysis }: { analysis: Analysis }) {
 
       {hasDetection && (
         <>
-          {scored && (
-            <div className="flex flex-wrap gap-3">
-              <Metric label="得分" value={`${scored.score}/${scored.total}`} />
+          <div className="flex flex-wrap items-center gap-2 border-t border-hairline pt-5">
+            {scored && (
               <Metric
-                label="百分比"
-                value={`${((scored.score / Math.max(scored.total, 1)) * 100).toFixed(1)}%`}
+                score={scored.score}
+                max={scored.total}
+                note={`已识别 ${Object.keys(detected).length}`}
               />
-              <Metric label="已识别" value={String(Object.keys(detected).length)} />
+            )}
+            <div className="ml-auto flex items-center gap-2">
+              <Button onClick={score}>打分</Button>
+              <TextInput
+                value={paperId}
+                onChange={setPaperId}
+                placeholder="卷号"
+                className="w-44"
+              />
+              <Button tone="accent" onClick={confirm} disabled={!paperId || !scored}>
+                记录分数
+              </Button>
             </div>
-          )}
-
-          <div className="flex flex-wrap items-center gap-2 rounded-ui border border-hairline bg-panel p-3.5">
-            <Button onClick={score}>打分</Button>
-            <TextInput
-              value={paperId}
-              onChange={setPaperId}
-              placeholder="卷号"
-              className="ml-auto w-44"
-            />
-            <Button tone="accent" onClick={confirm} disabled={!paperId || !scored}>
-              记录分数
-            </Button>
           </div>
 
-          <div className="text-body font-bold">逐题结果</div>
-
           <div
-            className="grid gap-1.5"
+            className="grid gap-1.5 border-t border-hairline pt-5"
             style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(7.5rem, 1fr))' }}
           >
             {questionIds.map((q) => {
@@ -136,8 +130,8 @@ export function McqStep({ analysis }: { analysis: Analysis }) {
               return (
                 <div
                   key={q}
-                  className={`flex items-center gap-1.5 rounded-ui border border-hairline p-1.5
-                    ${right === true ? 'bg-ok/10' : right === false ? 'bg-bad/10' : 'bg-panel'}`}
+                  className={`flex items-center gap-1.5 rounded-ui p-1.5
+                    ${right === true ? 'bg-ok/10' : right === false ? 'bg-bad/10' : ''}`}
                 >
                   <span className="w-8 shrink-0 text-caption tabular-nums text-muted">{q}</span>
                   <input

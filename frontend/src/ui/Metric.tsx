@@ -1,10 +1,15 @@
-/** One headline number from a finished run — score, percentage, question
- * count. Read across, not down: three of them side by side are the summary. */
-export function Metric({ label, value }: { label: string; value: string }) {
+/** A run's result on one line: the marks largest, the rate beside them, the
+ * question count after both. The one `text-title` on its page. */
+export function Metric({ score, max, note }: { score: number; max: number; note: string }) {
   return (
-    <div className="min-w-32 rounded-ui border border-hairline bg-panel px-4 py-2.5">
-      <div className="text-caption text-muted">{label}</div>
-      <div className="text-title tabular-nums">{value}</div>
+    <div className="flex items-baseline gap-4 tabular-nums">
+      <span className="text-title font-semibold">
+        {score}/{max}
+      </span>
+      <span className="text-section font-semibold">
+        {(max ? (score / max) * 100 : 0).toFixed(1)}%
+      </span>
+      <span className="text-caption text-muted">{note}</span>
     </div>
   )
 }

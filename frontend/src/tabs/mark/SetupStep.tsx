@@ -179,10 +179,10 @@ export function SetupStep({
   }
 
   return (
-    <div className="space-y-4">
-      <div className="text-section font-bold">选择试卷和答卷</div>
+    <div className="space-y-5">
+      <div className="text-section font-semibold">选择试卷和答卷</div>
 
-      <div className="space-y-4 rounded-ui border border-hairline bg-panel p-4.5">
+      <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-5">
           <Radio
             name="ms-source"
@@ -306,8 +306,7 @@ export function SetupStep({
             {answerPdf && !isMcq ? '解析 Mark Scheme 和答卷' : '解析 Mark Scheme'}
           </StepButton>
           {analysis?.ready && cached && !busy && (
-            <span className="ml-auto flex items-center gap-1.5 rounded-full border border-hairline
-                             bg-raised py-1 pl-3 pr-1.5 text-caption">
+            <span className="ml-auto flex items-center gap-2 text-caption text-muted">
               用的是缓存结果
               <Button onClick={() => parse(true)} disabled={!canParse}>
                 重新解析
@@ -316,7 +315,6 @@ export function SetupStep({
           )}
         </div>
       </div>
-
     </div>
   )
 }

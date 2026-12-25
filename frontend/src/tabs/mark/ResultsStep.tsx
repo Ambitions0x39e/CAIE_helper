@@ -85,7 +85,7 @@ export function ResultsStep({
   const summary = useMemo(() => {
     const score = results.reduce((s, r) => s + scoreOf(r), 0)
     const max = results.reduce((s, r) => s + r.max, 0)
-    return { score, max, pct: max ? Math.round((score / max) * 1000) / 10 : 0 }
+    return { score, max }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [results, overrides])
 
@@ -122,13 +122,28 @@ export function ResultsStep({
   const detail = open === null ? null : (byId.get(open) ?? null)
 
   return (
-    <div className="space-y-4">
-      <div className="text-section font-bold">批改结果</div>
-
-      <div className="flex flex-wrap gap-3">
-        <Metric label="总分" value={`${summary.score}/${summary.max}`} />
-        <Metric label="百分比" value={`${summary.pct.toFixed(1)}%`} />
-        <Metric label="题数" value={`${results.length}/${order.length}`} />
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <Metric
+          score={summary.score}
+          max={summary.max}
+          note={`${results.length}/${order.length} 题`}
+        />
+        {!grading && (
+          <div className="ml-auto flex items-center gap-2">
+            {whole && (
+              <TextInput
+                value={paperId}
+                onChange={setPaperId}
+                placeholder="卷号"
+                className="w-48"
+              />
+            )}
+            <Button tone="accent" onClick={confirm} disabled={whole && !paperId}>
+              记录分数
+            </Button>
+          </div>
+        )}
       </div>
 
       {grading && progress && (
@@ -151,8 +166,8 @@ export function ResultsStep({
       )}
 
       {papers.map((paper) => (
-        <div key={paper} className="space-y-2">
-          {!whole && <div className="text-caption tabular-nums text-muted">{paper}</div>}
+        <div key={paper} className="space-y-3 border-t border-hairline pt-5">
+          {!whole && <div className="text-section font-semibold tabular-nums">{paper}</div>}
           <div className="grid gap-2.5" style={{ gridTemplateColumns: GRID_COLS }}>
             {order
               .filter((k) => paperOf(k) === paper)
@@ -168,20 +183,18 @@ export function ResultsStep({
                     onClick={() => r && setOpen(k)}
                     disabled={!r}
                     className={`flex ${CELL_H} flex-col items-center justify-center gap-0.5 rounded-ui
-                                border-2 ${scoreBand(got, maxOf(k))} ${
-                                  open === k ? 'border-accent' : 'border-transparent'
-                                }`}
+                                ${scoreBand(got, maxOf(k))}`}
                   >
-                    <span className="text-subhead font-semibold">{questionOf(k)}</span>
+                    <span>{questionOf(k)}</span>
                     <span
-                      className={`text-[20px] font-bold tabular-nums ${
+                      className={`text-section font-semibold tabular-nums ${
                         r ? '' : grading ? 'text-muted' : 'text-bad'
                       }`}
                     >
                       {value}
                     </span>
                     {r && topicsOf(r.paper_id) && got !== null && got < r.max && (
-                      <span className="max-w-full truncate px-2 text-micro text-muted">
+                      <span className="max-w-full truncate px-2 text-caption text-muted">
                         {topicName(r)}
                       </span>
                     )}
@@ -191,27 +204,6 @@ export function ResultsStep({
           </div>
         </div>
       ))}
-
-      {!grading && (
-        <div className="flex flex-wrap items-center gap-2 rounded-ui border border-hairline bg-panel p-3.5">
-          {whole && (
-            <TextInput
-              value={paperId}
-              onChange={setPaperId}
-              placeholder="卷号"
-              className="ml-auto w-48"
-            />
-          )}
-          <Button
-            tone="accent"
-            onClick={confirm}
-            disabled={whole && !paperId}
-            className={whole ? '' : 'ml-auto'}
-          >
-            记录分数
-          </Button>
-        </div>
-      )}
 
       <Dialog
         open={detail !== null}
