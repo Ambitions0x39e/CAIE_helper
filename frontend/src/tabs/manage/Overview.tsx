@@ -65,14 +65,14 @@ function TutorNote({ syllabusId, component }: { syllabusId: string; component: s
   if (topics.length === 0) return null
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <div className="shrink-0 text-caption text-muted">导师笔记</div>
+    <div className="flex min-h-0 flex-1 flex-col gap-2 border-t border-hairline pt-4">
+      <div className="shrink-0 text-section font-semibold">导师笔记</div>
       <ul className="selectable min-h-0 flex-1 list-disc space-y-1.5 overflow-y-auto pl-5 text-body">
         {topics.map((t, i) => (
           <li key={i}>
             {t.topic}
             {t.reasons.length > 0 && (
-              <ul className="mt-1 list-[circle] space-y-1 pl-5 text-muted">
+              <ul className="mt-1 list-[circle] space-y-1 pl-5 text-caption text-muted">
                 {t.reasons.map((r, j) => (
                   <li key={j}>{r}</li>
                 ))}
@@ -279,13 +279,12 @@ function SyllabusDetail({
     // Sized to the panel rather than to its content, so the marks scroll
     // inside their own column and the header, the filter and the chart stay
     // where they are.
-    <div className="flex h-full flex-col gap-4">
+    <div className="flex h-full flex-col gap-5">
       <div className="flex shrink-0 items-center gap-3">
         <BackButton onClick={onClose} />
-        <div className="min-w-0 flex-1">
-          <div className="text-section font-bold">
-            {syllabusId} — {name}
-          </div>
+        <div className="flex min-w-0 flex-1 items-baseline gap-2">
+          <span className="text-section font-semibold tabular-nums">{syllabusId}</span>
+          {name !== syllabusId && <span className="text-caption text-muted">{name}</span>}
         </div>
         <Donut
           tally={tally(records)}
@@ -308,49 +307,13 @@ function SyllabusDetail({
         </div>
       )}
 
-      <div
-        className="grid min-h-0 flex-1 gap-4"
-        style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)' }}
-      >
-        <div className="flex min-h-0 flex-col overflow-y-auto rounded-ui border border-hairline">
-          <table className="w-full border-collapse text-body">
-            <thead className="sticky top-0 z-10 bg-panel">
-              <tr className="border-b border-hairline text-caption text-muted">
-                <th className="p-2.5 text-left font-normal">Paper ID</th>
-                <th className="p-2.5 text-right font-normal">Raw</th>
-                <th className="p-2.5 text-right font-normal">Total</th>
-                <th className="p-2.5 text-right font-normal">%</th>
-                <th className="p-2.5 text-left font-normal">Date</th>
-              </tr>
-            </thead>
-            <tbody>
-              {attempts.map((r) => (
-                <tr key={r.paper_id} className="border-b border-hairline last:border-0">
-                  <td className="p-2.5 tabular-nums">{r.paper_id}</td>
-                  <td className="p-2.5 text-right tabular-nums">{r.score_raw}</td>
-                  <td className="p-2.5 text-right tabular-nums">{r.score_total}</td>
-                  <td className="p-2.5 text-right tabular-nums">{pct(r.percentage ?? 0)}</td>
-                  <td className="p-2 text-caption text-muted tabular-nums">
-                    {r.timestamp ? r.timestamp.slice(0, 16).replace('T', ' ') : ''}
-                  </td>
-                </tr>
-              ))}
-              {attempts.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="p-3 text-caption italic text-muted">
-                    还没有成绩
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Bare — no panel, no heading. The strip above already names what is
-            being plotted, and the line is legible against the page. */}
-        <div className="flex min-h-0 flex-col gap-4">
+      {/* Two to one, the chart and the note on the wide side. With neither to
+          show that side is empty and steps aside for the marks. */}
+      <div className="flex min-h-0 flex-1 gap-8">
+        <div className="flex min-h-0 min-w-0 flex-[2_1_0%] flex-col gap-5 empty:hidden">
+          {/* No heading: the strip above already names what is being plotted. */}
           {attempts.length >= MIN_FOR_TREND && (
-            <div className="shrink-0 space-y-2">
+            <div className="shrink-0 space-y-2 border-t border-hairline pt-4">
               <TrendChart attempts={attempts} points={trend?.points ?? {}} />
               {component && trend && <ProgressLine trend={trend} />}
             </div>
@@ -360,6 +323,40 @@ function SyllabusDetail({
             // showing the last one until the new one arrives.
             <TutorNote key={component} syllabusId={syllabusId} component={component} />
           )}
+        </div>
+
+        <div className="min-h-0 min-w-max flex-[1_1_0%] overflow-y-auto border-t border-hairline [scrollbar-gutter:stable]">
+          <table className="w-full border-collapse text-body">
+            <thead className="sticky top-0 z-10 bg-page">
+              <tr className="text-caption text-muted">
+                <th className="pb-1.5 pr-4 pt-4 text-left font-normal">Paper ID</th>
+                <th className="pb-1.5 pr-4 pt-4 text-right font-normal">分数</th>
+                <th className="pb-1.5 pr-4 pt-4 text-right font-normal">%</th>
+                <th className="pb-1.5 pr-2 pt-4 text-right font-normal">日期</th>
+              </tr>
+            </thead>
+            <tbody>
+              {attempts.map((r) => (
+                <tr key={r.paper_id} className="tabular-nums">
+                  <td className="py-1.5 pr-4">{r.paper_id}</td>
+                  <td className="py-1.5 pr-4 text-right">
+                    {r.score_raw}/{r.score_total}
+                  </td>
+                  <td className="py-1.5 pr-4 text-right">{pct(r.percentage ?? 0)}</td>
+                  <td className="py-1.5 pr-2 text-right text-caption text-muted">
+                    {r.timestamp?.slice(0, 10)}
+                  </td>
+                </tr>
+              ))}
+              {attempts.length === 0 && (
+                <tr>
+                  <td colSpan={4} className="py-1.5 text-caption text-muted">
+                    还没有成绩
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>

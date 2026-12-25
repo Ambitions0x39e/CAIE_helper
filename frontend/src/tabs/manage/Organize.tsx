@@ -189,13 +189,10 @@ export function Organize({
   }
 
   return (
-    <div className="space-y-4">
-      {/* The layout strip sits centred, the filter and the order hard right,
-          the same balance the two views are read with. */}
-      <div className="flex items-center">
-        <div className="flex-1" />
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center gap-3">
         <SegmentedStrip items={LAYOUTS} value={layout} onChange={setLayout} />
-        <div className="flex flex-1 items-center justify-end gap-3">
+        <div className="ml-auto flex items-center gap-3">
           <label className="flex items-center gap-1.5 text-caption text-muted">
             <input
               type="checkbox"
@@ -251,8 +248,8 @@ export function Organize({
       ) : layout === 'icons' ? (
         <div className="space-y-5">
           {bands.map(([code, list]) => (
-            <section key={code}>
-              <SubjectRule
+            <section key={code} className="border-t border-hairline pt-4">
+              <SubjectHeading
                 code={code}
                 name={names.get(code)}
                 count={list.length}
@@ -262,7 +259,7 @@ export function Organize({
               {/* Two motions, one fold: the box's height closes while the
                   icons ride up by their own height inside it. Height alone
                   would eat the row from the bottom; the lift is what makes
-                  them go *under* the rule.
+                  them go *under* the heading.
 
                   The icons stay mounted and the box animates between the two
                   heights, rather than being added and removed. A presence
@@ -334,10 +331,9 @@ export function Organize({
   )
 }
 
-/** The band a subject's icons sit under: its code and name at the left, the
- * rule running out to the right, and the chevron that folds the subject away
- * at the far end. */
-function SubjectRule({
+/** The heading a subject's icons sit under: its code and name at the left, and
+ * the chevron that folds the subject away at the far end. */
+function SubjectHeading({
   code,
   name,
   count,
@@ -352,14 +348,13 @@ function SubjectRule({
 }) {
   return (
     <div className="flex items-baseline gap-2">
-      <span className="text-caption font-semibold tabular-nums">{code}</span>
+      <span className="text-section font-semibold tabular-nums">{code}</span>
       {name && <span className="text-caption text-muted">{name}</span>}
-      <span className="text-micro text-muted tabular-nums">{count}</span>
-      <div className="h-px flex-1 self-center bg-hairline" />
+      <span className="text-caption text-muted tabular-nums">{count}</span>
       <button
         onClick={onToggle}
         title={folded ? '展开' : '收起'}
-        className="flex size-5 shrink-0 items-center justify-center self-center rounded-ui
+        className="ml-auto flex size-5 shrink-0 items-center justify-center self-center rounded-ui
                    text-muted hover:bg-raised hover:text-ink"
       >
         <ChevronDown
@@ -437,9 +432,9 @@ function IconCell({
           <PaperGlyph name={glyph} className={`size-15 ${done ? 'text-ok' : 'text-muted'}`} />
         )}
       </div>
-      <div className="mt-0.5 text-center text-caption tabular-nums">{paper.paper_id}</div>
+      <div className="mt-0.5 text-center text-body tabular-nums">{paper.paper_id}</div>
       <div
-        className={`text-center text-micro tabular-nums ${
+        className={`text-center text-caption tabular-nums ${
           paper.percentage === null ? 'text-muted' : 'text-ink'
         }`}
       >
@@ -461,45 +456,42 @@ function DetailList({
   actionsOf: (p: PaperRecord) => Action[]
 }) {
   return (
-    <div className="overflow-x-auto rounded-ui border border-hairline bg-panel">
+    <div className="overflow-x-auto border-t border-hairline pt-3">
       <table className="w-full border-collapse text-body">
         <thead>
-          <tr className="border-b border-hairline bg-raised text-caption font-semibold text-muted">
-            <th className="px-4 py-2.5 text-left font-semibold">Paper ID</th>
-            <th className="px-4 py-2.5 text-left font-semibold">状态</th>
-            <th className="px-4 py-2.5 text-left font-semibold">分数</th>
-            <th className="px-4 py-2.5 text-left font-semibold">%</th>
-            <th className="px-4 py-2.5 text-left font-semibold">时间</th>
-            <th className="px-4 py-2.5 text-right font-semibold">操作</th>
+          <tr className="text-caption text-muted">
+            <th className="px-2 py-1.5 text-left font-normal">Paper ID</th>
+            <th className="px-2 py-1.5 text-left font-normal">分数</th>
+            <th className="px-2 py-1.5 text-left font-normal">%</th>
+            <th className="px-2 py-1.5 text-left font-normal">时间</th>
+            <th aria-label="操作" />
           </tr>
         </thead>
         <tbody>
           {shown.map((p) => {
-            const done = p.status === 'Completed'
             return (
               <tr
                 key={p.paper_id}
                 onClick={(e) => onSelect(p.paper_id, e.currentTarget.getBoundingClientRect())}
-                className={`cursor-default border-b border-hairline last:border-0
+                className={`group cursor-default hover:bg-raised
                             ${selected === p.paper_id ? 'bg-raised' : ''}`}
               >
-                <td className="px-4 py-2 tabular-nums">{p.paper_id}</td>
-                <td className={`px-4 py-2 text-caption ${done ? '' : 'text-muted'}`}>
-                  {done ? '已完成' : '待完成'}
+                <td className="px-2 py-1 tabular-nums">{p.paper_id}</td>
+                <td className="px-2 py-1 tabular-nums">
+                  {p.score_raw === null || p.score_total === null ? (
+                    <span className="text-caption text-muted">待完成</span>
+                  ) : (
+                    `${p.score_raw}/${p.score_total}`
+                  )}
                 </td>
-                <td className="px-4 py-2 tabular-nums">
-                  {p.score_raw === null || p.score_total === null
-                    ? '—'
-                    : `${p.score_raw}/${p.score_total}`}
+                <td className="px-2 py-1 tabular-nums">
+                  {p.percentage !== null && `${p.percentage.toFixed(1)}%`}
                 </td>
-                <td className="px-4 py-2 tabular-nums">
-                  {p.percentage === null ? '—' : `${p.percentage.toFixed(1)}%`}
-                </td>
-                <td className="px-4 py-2 text-caption text-muted tabular-nums">
+                <td className="px-2 py-1 text-caption text-muted tabular-nums">
                   {p.timestamp ? p.timestamp.slice(0, 16).replace('T', ' ') : ''}
                 </td>
-                <td className="px-4 py-2">
-                  <div className="flex justify-end">
+                <td className="px-2 py-1">
+                  <div className="flex justify-end opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
                     {actionsOf(p).map((a) => (
                       <button
                         key={a.key}
@@ -509,7 +501,7 @@ function DetailList({
                           a.run(e.currentTarget.getBoundingClientRect())
                         }}
                         className={`flex size-7 items-center justify-center rounded-ui
-                                    hover:bg-raised ${a.danger ? 'text-bad' : 'text-accent'}`}
+                                    hover:bg-hairline ${a.danger ? 'text-bad' : 'text-accent'}`}
                       >
                         <a.Icon className="size-4" aria-hidden />
                       </button>
@@ -540,28 +532,18 @@ function PaperDetail({
 }) {
   const [raw, setRaw] = useState(paper.score_raw?.toString() ?? '')
   const [total, setTotal] = useState(paper.score_total?.toString() ?? '')
-  const done = paper.status === 'Completed'
+  const scored = paper.score_raw !== null && paper.score_total !== null
 
-  const facts: [string, string][] = [
-    ['状态', done ? '已完成' : '待完成'],
-    [
-      '分数',
-      paper.score_raw === null || paper.score_total === null
-        ? '—'
-        : `${paper.score_raw}/${paper.score_total}`,
-    ],
-    ['%', paper.percentage === null ? '—' : `${paper.percentage.toFixed(1)}%`],
-    ['时间', paper.timestamp ? paper.timestamp.slice(0, 16).replace('T', ' ') : '—'],
-    ['GoodNotes', paper.sent_to_gn ? '已发送' : '未发送'],
+  const files: [string, string][] = [
     ['QP', paper.qp_path || '—'],
     ['MS', paper.ms_path || '—'],
   ]
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div className="flex items-center gap-3">
         <BackButton onClick={onClose} />
-        <span className="text-section font-bold tabular-nums">{paper.paper_id}</span>
+        <span className="text-section font-semibold tabular-nums">{paper.paper_id}</span>
         <div className="ml-auto flex gap-2">
           {actions.map((a) => (
             <Button
@@ -575,21 +557,20 @@ function PaperDetail({
         </div>
       </div>
 
-      <div className="rounded-ui border border-hairline bg-panel">
-        {facts.map(([label, value], i) => (
-          <div
-            key={label}
-            className={`flex items-baseline gap-4 px-3 py-1.5 ${
-              i > 0 ? 'border-t border-hairline' : ''
-            }`}
-          >
-            <span className="w-24 shrink-0 text-caption text-muted">{label}</span>
-            <span className="selectable min-w-0 break-all tabular-nums">{value}</span>
-          </div>
-        ))}
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 tabular-nums">
+        <span className="text-title font-semibold">
+          {scored ? `${paper.score_raw}/${paper.score_total}` : '待完成'}
+        </span>
+        {paper.percentage !== null && (
+          <span className="text-section font-semibold">{paper.percentage.toFixed(1)}%</span>
+        )}
+        <span className="text-caption text-muted">
+          {paper.timestamp && `${paper.timestamp.slice(0, 16).replace('T', ' ')} · `}
+          GoodNotes {paper.sent_to_gn ? '已发送' : '未发送'}
+        </span>
       </div>
 
-      <div className="flex flex-wrap items-end gap-2">
+      <div className="flex flex-wrap items-end gap-2 border-t border-hairline pt-5">
         <label className="text-caption text-muted">
           得分
           <TextInput
@@ -620,6 +601,15 @@ function PaperDetail({
         >
           提交分数
         </Button>
+      </div>
+
+      <div className="space-y-1.5 border-t border-hairline pt-5">
+        {files.map(([label, value]) => (
+          <div key={label} className="flex items-baseline gap-3">
+            <span className="shrink-0">{label}</span>
+            <span className="selectable min-w-0 break-all text-caption text-muted">{value}</span>
+          </div>
+        ))}
       </div>
     </div>
   )

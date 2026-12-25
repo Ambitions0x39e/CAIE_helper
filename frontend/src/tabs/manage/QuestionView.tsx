@@ -34,7 +34,7 @@ const TOOL_CLASS =`flex h-7 min-w-7 items-center justify-center rounded-ui text-
  * make it readable. */
 function Slices({ urls, alt, blurred }: { urls: string[]; alt: string; blurred?: boolean }) {
   return (
-    <div className="overflow-hidden rounded-ui border border-hairline bg-white p-3">
+    <div className="overflow-hidden rounded-ui bg-white p-3">
       <div
         className={`space-y-2 ${blurred ? '[filter:blur(calc(var(--zoom)*5px))]' : ''}`}
       >
