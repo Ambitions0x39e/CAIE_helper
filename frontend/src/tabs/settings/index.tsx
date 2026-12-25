@@ -53,13 +53,12 @@ export function SettingsTab({
   return (
     <PushTrack step={page === null ? MENU : SUB} dir={page === null ? -1 : 1}>
       {page === null ? (
-        <div className="overflow-hidden rounded-ui border border-hairline bg-panel">
-          {PAGES.map((p, i) => (
+        <div className="max-w-2xl">
+          {PAGES.map((p) => (
             <button
               key={p.id}
               onClick={() => setPage(p.id)}
-              className={`flex w-full items-center gap-3 p-3 text-left hover:bg-raised
-                          ${i > 0 ? 'border-t border-hairline' : ''}`}
+              className="flex w-full items-center gap-3 rounded-ui px-2 py-2.5 text-left hover:bg-raised"
               style={{ transitionDuration: 'var(--dur-fast)' }}
             >
               <span className="min-w-0 flex-1 text-body">{p.label}</span>

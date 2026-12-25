@@ -143,23 +143,16 @@ export function SyllabusView({ onBack }: { onBack: () => void }) {
       {items === null ? (
         <div className="text-caption text-muted">读取中…</div>
       ) : items.length === 0 ? (
-        <div className="rounded-ui border border-hairline bg-panel p-6 text-caption text-muted">
-          还没有导入 syllabus。
-        </div>
+        <div className="text-caption text-muted">还没有导入 syllabus。</div>
       ) : (
-        <div className="rounded-ui border border-hairline bg-panel">
-          {items.map((s, i) => (
-            <div
-              key={s.subject_id}
-              className={`flex flex-wrap items-center gap-x-4 gap-y-1 p-3 ${
-                i > 0 ? 'border-t border-hairline' : ''
-              }`}
-            >
-              <div className="min-w-40 flex-1">
-                <div className="text-body tabular-nums">{s.subject_id}</div>
-                <div className="text-caption text-muted tabular-nums">
+        <div className="space-y-2 border-t border-hairline pt-5">
+          {items.map((s) => (
+            <div key={s.subject_id} className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <div className="flex min-w-40 flex-1 items-baseline gap-2 tabular-nums">
+                <span>{s.subject_id}</span>
+                <span className="text-caption text-muted">
                   {s.topic_count} 个 topic · 卷 {compactIds(s.components)}
-                </div>
+                </span>
               </div>
               {confirm === s.subject_id ? (
                 <div className="flex items-center gap-2">

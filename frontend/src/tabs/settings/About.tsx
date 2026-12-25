@@ -71,7 +71,7 @@ export function About({ onBack }: { onBack: () => void }) {
 
   return (
     <SubPage title="关于" onBack={onBack}>
-      <div className="rounded-ui border border-hairline bg-panel">
+      <div className="space-y-3">
         <Row label="CIE Helper">
           <span className="text-body tabular-nums text-muted">{version}</span>
         </Row>

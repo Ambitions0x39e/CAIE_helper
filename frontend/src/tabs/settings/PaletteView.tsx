@@ -18,11 +18,9 @@ export function PaletteView({ onBack }: { onBack: () => void }) {
 
   return (
     <SubPage title="命令面板" onBack={onBack}>
-      <div className="rounded-ui border border-hairline bg-panel">
-        <Row label="打开时显示">
-          <SegmentedStrip items={MODES} value={mode} onChange={change} />
-        </Row>
-      </div>
+      <Row label="打开时显示">
+        <SegmentedStrip items={MODES} value={mode} onChange={change} />
+      </Row>
     </SubPage>
   )
 }

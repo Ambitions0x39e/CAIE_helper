@@ -19,11 +19,9 @@ export function ThemeView({ onBack }: { onBack: () => void }) {
 
   return (
     <SubPage title="主题" onBack={onBack}>
-      <div className="rounded-ui border border-hairline bg-panel">
-        <Row label="配色">
-          <SegmentedStrip items={THEMES} value={current} onChange={change} />
-        </Row>
-      </div>
+      <Row label="配色">
+        <SegmentedStrip items={THEMES} value={current} onChange={change} />
+      </Row>
     </SubPage>
   )
 }

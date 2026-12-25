@@ -39,7 +39,7 @@ export function MailView({ onBack }: { onBack: () => void }) {
 
   return (
     <SubPage title="SMTP / GoodNotes" onBack={onBack}>
-      <div className="rounded-ui border border-hairline bg-panel">
+      <div className="space-y-3">
         <Row label="SMTP Server"><TextInput value={server} onChange={setServer} /></Row>
         <Row label="SMTP Port"><TextInput value={port} onChange={setPort} className="w-24" /></Row>
         <Row label="Sender Email"><TextInput value={sender} onChange={setSender} /></Row>

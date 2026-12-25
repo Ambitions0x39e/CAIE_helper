@@ -51,7 +51,7 @@ export function GraderView({ onBack }: { onBack: () => void }) {
 
   return (
     <SubPage title="Grader API" onBack={onBack}>
-      <div className="rounded-ui border border-hairline bg-panel">
+      <div className="space-y-3">
         <Row label="API Key">
           <TextInput
             type="password"

@@ -39,7 +39,7 @@ export function CacheView({ onBack }: { onBack: () => void }) {
 
   return (
     <SubPage title="缓存" onBack={onBack}>
-      <div className="rounded-ui border border-hairline bg-panel">
+      <div className="space-y-3">
         {CACHES.map((c) => (
           <Row key={c.id} label={c.label}>
             <div className="flex items-center gap-3">

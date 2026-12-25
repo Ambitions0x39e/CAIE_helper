@@ -15,11 +15,9 @@ export function DownloadView({ onBack }: { onBack: () => void }) {
 
   return (
     <SubPage title="下载" onBack={onBack}>
-      <div className="rounded-ui border border-hairline bg-panel">
-        <Row label="默认下载源">
-          <SegmentedStrip items={SOURCES} value={source} onChange={change} />
-        </Row>
-      </div>
+      <Row label="默认下载源">
+        <SegmentedStrip items={SOURCES} value={source} onChange={change} />
+      </Row>
     </SubPage>
   )
 }
