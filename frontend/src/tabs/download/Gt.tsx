@@ -111,9 +111,11 @@ export function Gt({ source }: { source: DownloadSource }) {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-ui border border-hairline bg-panel p-4.5 space-y-3">
-        <SessionPicker onChange={setSession} />
+    <div className="space-y-5">
+      <div className="flex items-end gap-2">
+        <div className="min-w-0 flex-1">
+          <SessionPicker onChange={setSession} />
+        </div>
         <Button tone="accent" onClick={lookUp} disabled={busy || !session}>
           查询分数线
         </Button>
@@ -121,34 +123,37 @@ export function Gt({ source }: { source: DownloadSource }) {
 
       {doc && (
         <>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-caption text-muted">
-              {doc.options.length} 个 option，已选 {picked.size} 个
-              {selectedPapers.length > 0 && `，共 ${selectedPapers.length} 份卷子`}
-            </span>
-            <Button
-              tone="accent"
-              onClick={batchDownload}
-              disabled={busy || selectedPapers.length === 0}
-            >
-              批量下载
-            </Button>
-            <Button onClick={() => setPicked(new Set(doc.options.map((o) => o.option)))}>
-              全选
-            </Button>
-            <Button onClick={() => setPicked(new Set())}>清空</Button>
-          </div>
-
-          <div className="text-section font-bold">
-            {doc.syllabus_id} · {doc.session}
+          <div className="flex flex-wrap items-center gap-2 border-t border-hairline pt-5">
+            <div className="flex items-baseline gap-2">
+              <span className="text-section font-semibold tabular-nums">
+                {doc.syllabus_id} · {doc.session}
+              </span>
+              <span className="text-caption text-muted">
+                {doc.options.length} 个 option，已选 {picked.size} 个
+                {selectedPapers.length > 0 && `，共 ${selectedPapers.length} 份卷子`}
+              </span>
+            </div>
+            <div className="ml-auto flex gap-2">
+              <Button onClick={() => setPicked(new Set(doc.options.map((o) => o.option)))}>
+                全选
+              </Button>
+              <Button onClick={() => setPicked(new Set())}>清空</Button>
+              <Button
+                tone="accent"
+                onClick={batchDownload}
+                disabled={busy || selectedPapers.length === 0}
+              >
+                批量下载
+              </Button>
+            </div>
           </div>
 
           {progress && <div className="text-caption text-muted">{progress}</div>}
 
-          <div className="overflow-x-auto rounded-ui border border-hairline bg-panel">
+          <div className="overflow-x-auto">
             <table className="w-full border-collapse text-body">
               <thead>
-                <tr className="border-b border-hairline text-caption text-muted">
+                <tr className="text-caption text-muted">
                   <th className="w-8 p-2" />
                   <th className="p-2.5 text-left font-normal">Option</th>
                   <th className="p-2.5 text-right font-normal">满分</th>
@@ -167,9 +172,7 @@ export function Gt({ source }: { source: DownloadSource }) {
                     <tr
                       key={opt.option}
                       onClick={() => toggle(opt.option)}
-                      className={`cursor-default border-b border-hairline last:border-0 ${
-                        picked.has(opt.option) ? 'bg-raised' : ''
-                      }`}
+                      className="cursor-default hover:bg-raised"
                     >
                       <td className="p-2">
                         <input

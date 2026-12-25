@@ -73,29 +73,28 @@ export function ById({ source, prefill = '' }: { source: DownloadSource; prefill
     mailReady && outcome?.kind === 'downloaded' && Boolean(outcome.result.qp_path) && !sent?.success
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-ui border border-hairline bg-panel p-4.5 space-y-3">
-        <Field
-          label="Paper ID"
-          placeholder="9702_s23_qp_11"
-          value={paperId}
-          onChange={(e) => setPaperId(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && download()}
-        />
-
-        <div className="flex items-center gap-2">
-          <Button tone="accent" onClick={download} disabled={busy || !paperId.trim()}>
-            下载
-          </Button>
-          <Button onClick={record} disabled={busy || !paperId.trim()}>
-            仅记录
-          </Button>
+    <div className="space-y-5">
+      <div className="flex items-end gap-2">
+        <div className="min-w-0 flex-1">
+          <Field
+            label="Paper ID"
+            placeholder="9702_s23_qp_11"
+            value={paperId}
+            onChange={(e) => setPaperId(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && download()}
+          />
         </div>
+        <Button tone="accent" onClick={download} disabled={busy || !paperId.trim()}>
+          下载
+        </Button>
+        <Button onClick={record} disabled={busy || !paperId.trim()}>
+          仅记录
+        </Button>
       </div>
 
       {canSend && (
-        <div className="flex items-center gap-2">
-          <span className="text-caption text-muted">
+        <div className="flex items-center gap-3 border-t border-hairline pt-5">
+          <span className="text-section font-semibold tabular-nums">
             {outcome.result.paper_id}
           </span>
           <Button onClick={sendToGoodNotes}>发送到 GoodNotes</Button>

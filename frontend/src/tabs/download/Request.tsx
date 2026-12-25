@@ -14,35 +14,6 @@ function rowNote(entry: QueryEntry): string {
   return ''
 }
 
-/** A MS/insert hanging under its QP, drawn the way `tree` draws one.
- *
- * Box-drawing rather than an arrow glyph: `├──` and `└──` are full-height at
- * the body size and join up into a single vertical rule down the group, so the
- * branch reads as one shape instead of as a column of small marks. The last
- * child closes the corner, which is what says the group ended.
- *
- * A tree library would bring selection, virtualisation and drag — none of which
- * this has. It is two fixed levels of text.
- *
- * Not selectable: ticking the QP takes the whole set, because
- * `download(insert=true)` fetches QP+MS+in together.
- */
-function Leaf({ text, last }: { text: string; last: boolean }) {
-  return (
-    <div className="flex items-center text-caption text-faint">
-      <span
-        aria-hidden
-        // Monospace so the trunk lines up under itself, and `leading-none` so
-        // consecutive rows' verticals meet instead of breaking at every line.
-        className="select-none whitespace-pre font-mono leading-none"
-      >
-        {last ? ' └─ ' : ' ├─ '}
-      </span>
-      <span className="tabular-nums">{text}</span>
-    </div>
-  )
-}
-
 export function Request({ source }: { source: DownloadSource }) {
   const [session, setSession] = useState<Session | null>(null)
   const [syllabuses, setSyllabuses] = useState<SyllabusConfig[]>([])
@@ -202,56 +173,55 @@ export function Request({ source }: { source: DownloadSource }) {
     }
   }
 
-  const Row = ({ entry }: { entry: QueryEntry }) => (
-    <label className="flex h-6 items-center gap-2">
+  const Row = ({ entry, note }: { entry: QueryEntry; note: string }) => (
+    <label className="flex min-h-6 items-center gap-2">
       <input
         type="checkbox"
         checked={picked.has(entry.paper_id)}
         onChange={() => toggle(entry.paper_id)}
       />
-      <span
-        className={`tabular-nums ${entry.already_downloaded ? 'font-medium text-ok' : ''}`}
-        title={entry.already_downloaded ? '本地已有' : undefined}
-      >
-        {entry.paper_id}
+      <span className="min-w-0">
+        <span
+          className={`tabular-nums ${entry.already_downloaded ? 'font-medium text-ok' : ''}`}
+          title={entry.already_downloaded ? '本地已有' : undefined}
+        >
+          {entry.paper_id}
+        </span>{' '}
+        <span className="text-caption text-muted">{note}</span>
       </span>
-      <span className="ml-auto text-caption text-muted">{rowNote(entry)}</span>
     </label>
   )
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-ui border border-hairline bg-panel p-4.5 space-y-3">
-        <SessionPicker keep="download.request" onChange={setSession} />
+    <div className="space-y-5">
+      <div className="flex items-end gap-2">
+        <div className="min-w-0 flex-1">
+          <SessionPicker keep="download.request" onChange={setSession} />
+        </div>
         <Button tone="accent" onClick={runQuery} disabled={busy || !session}>
           查询
         </Button>
       </div>
 
-
       {(status || entries) && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 border-t border-hairline pt-5">
           <span className="text-caption text-muted">
             {status ??
               `${entries?.length ?? 0} 个文件，${selectable.length} 份可下载，已选 ${picked.size} 份`}
           </span>
           {entries && (
-            <>
+            <div className="ml-auto flex gap-2">
+              <Button onClick={() => setAll(true)}>全选</Button>
+              <Button onClick={() => setAll(false)}>清空</Button>
               <Button tone="accent" onClick={batchDownload} disabled={busy || picked.size === 0}>
                 批量下载
               </Button>
-              <Button onClick={() => setAll(true)}>全选</Button>
-              <Button onClick={() => setAll(false)}>清空</Button>
-            </>
+            </div>
           )}
         </div>
       )}
 
-      {loading && (
-        <div className="rounded-ui border border-hairline bg-panel p-4.5">
-          <Skeleton />
-        </div>
-      )}
+      {loading && <Skeleton />}
 
       {entries && columns.length > 0 && (
         // One column per paper number, all of them across if they fit.
@@ -269,7 +239,7 @@ export function Request({ source }: { source: DownloadSource }) {
         // text: no per-character width estimate, no line count to pick, and
         // nothing to recompute on resize.
         <div
-          className="grid gap-4 rounded-ui border border-hairline bg-panel p-3.5"
+          className="grid gap-5"
           style={{
             gridTemplateColumns: 'repeat(auto-fit, minmax(11rem, 1fr))',
             gridTemplateRows: 'auto auto',
@@ -278,35 +248,30 @@ export function Request({ source }: { source: DownloadSource }) {
           {columns.map(([digit, qps]) => (
             <div
               key={digit}
-              className="grid row-span-2 gap-y-2"
+              className="row-span-2 grid gap-y-2 border-t border-hairline pt-4"
               style={{ gridTemplateRows: 'subgrid' }}
             >
               {/* The number on its own line and the name under it, wrapping as
                   far as it needs: a column is narrower than the longest names
-                  ("Planning, Analysis and Evaluation"). The shared subgrid row
-                  stretches every header to the tallest, so the rules under
-                  them stay level. */}
-              <div className="border-b border-hairline pb-1.5 text-body font-medium">
-                <div className="whitespace-nowrap">Paper {digit}</div>
+                  ("Planning, Analysis and Evaluation"). */}
+              <div>
+                <div className="whitespace-nowrap text-section font-semibold">Paper {digit}</div>
                 {typeNames.get(digit) && (
-                  <div className="text-muted">{typeNames.get(digit)}</div>
+                  <div className="text-caption text-muted">{typeNames.get(digit)}</div>
                 )}
               </div>
-              <div className="space-y-2">
+              {/* The MS and the insert are named on the QP's row and carry no
+                  checkbox: `download(insert=true)` fetches the three together. */}
+              <div className="space-y-1">
                 {qps.map((entry) => {
                   const ms = entry.paper_id.replace('_qp_', '_ms_')
                   const hasMs = entries.some((e) => e.paper_id === ms)
                   return (
-                    <div key={entry.paper_id}>
-                      <Row entry={entry} />
-                      <Leaf
-                        text={hasMs ? ms : '没有 MS'}
-                        last={!entry.has_insert}
-                      />
-                      {entry.has_insert && (
-                        <Leaf text={entry.paper_id.replace('_qp_', '_in_')} last />
-                      )}
-                    </div>
+                    <Row
+                      key={entry.paper_id}
+                      entry={entry}
+                      note={(hasMs ? 'MS' : '没有 MS') + (entry.has_insert ? ' · Insert' : '')}
+                    />
                   )
                 })}
               </div>
@@ -316,20 +281,19 @@ export function Request({ source }: { source: DownloadSource }) {
       )}
 
       {entries && leftovers.length > 0 && (
-        <div className="rounded-ui border border-hairline bg-panel p-4.5 space-y-1">
+        <div className="space-y-1 border-t border-hairline pt-4">
           {leftovers.map((entry) =>
             entry.kind === 'gt' ? (
-              <Row key={entry.paper_id} entry={entry} />
+              <Row key={entry.paper_id} entry={entry} note={rowNote(entry)} />
             ) : (
-              <div key={entry.paper_id} className="flex h-6 items-center gap-2 pl-6 text-muted">
+              <div key={entry.paper_id} className="flex h-6 items-center gap-1 pl-6 text-muted">
                 <span className="tabular-nums">{entry.paper_id}</span>
-                <span className="ml-auto text-caption">{rowNote(entry)}</span>
+                <span className="text-caption">{rowNote(entry)}</span>
               </div>
             ),
           )}
         </div>
       )}
-
     </div>
   )
 }

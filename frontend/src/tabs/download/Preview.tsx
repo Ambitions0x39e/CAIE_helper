@@ -24,16 +24,18 @@ export function Preview({ source }: { source: DownloadSource }) {
   }
 
   return (
-    <div className="rounded-ui border border-hairline bg-panel p-4.5 space-y-3">
-      <Field
-        label="Paper ID"
-        placeholder="9702_s23_qp_42"
-        value={paperId}
-        onChange={(e) => setPaperId(e.target.value)}
-        onKeyDown={(e) =>
-          e.key === 'Enter' && start(e.currentTarget.getBoundingClientRect())
-        }
-      />
+    <div className="flex items-end gap-2">
+      <div className="min-w-0 flex-1">
+        <Field
+          label="Paper ID"
+          placeholder="9702_s23_qp_42"
+          value={paperId}
+          onChange={(e) => setPaperId(e.target.value)}
+          onKeyDown={(e) =>
+            e.key === 'Enter' && start(e.currentTarget.getBoundingClientRect())
+          }
+        />
+      </div>
       <Button
         tone="accent"
         onClick={(e) => start(e.currentTarget.getBoundingClientRect())}
