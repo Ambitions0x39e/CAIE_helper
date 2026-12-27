@@ -23,7 +23,7 @@ _OPENAI_STATUS: dict[int, str] = {
 
 
 #: Pydantic's own checks on a field, which would otherwise read in English.
-_SCORE_FIELDS = {"score_raw": "得分", "score_total": "满分"}
+_SCORE_FIELDS = {"score": "得分", "score_raw": "得分", "score_total": "满分"}
 _FIELD_ERRORS = {
     "greater_than": "要大于 0",
     "greater_than_equal": "不能小于 0",

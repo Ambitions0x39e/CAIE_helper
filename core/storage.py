@@ -7,6 +7,7 @@ import os
 import re
 import threading
 import zipfile
+import zlib
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from pathlib import Path, PureWindowsPath
@@ -530,6 +531,12 @@ class SittingStore:
 #: id arrives from the page, and must not reach outside ``exports/``.
 _EXPORT_ID_RE = re.compile(r"\d{8}-\d{6}-(practice|mistakes)")
 
+#: What reading a ``.cpd`` that is damaged, or is not one, raises. Retrying
+#: cannot help; ``zipfile`` and ``zlib`` errors are not ``ValueError``s.
+DAMAGED_EXPORT = (ValueError, KeyError, zipfile.BadZipFile, zlib.error, EOFError)
+#: Every way an export record cannot be read just now.
+UNREADABLE_EXPORT = (OSError, *DAMAGED_EXPORT)
+
 
 class ExportStore:
     """Export records: one ``.cpd`` per exported practice set or batch of
@@ -556,7 +563,7 @@ class ExportStore:
         for path in self._dir.glob("*.cpd"):
             try:
                 out.append(self.read(path.stem))
-            except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+            except UNREADABLE_EXPORT:
                 continue
         return sorted(out, key=lambda m: m.created_at, reverse=True)
 

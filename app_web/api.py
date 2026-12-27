@@ -50,6 +50,7 @@ from core.models import (
 )
 from core.settings import GraderConfig, MailConfig, app_settings
 from core.storage import (
+    UNREADABLE_EXPORT,
     AttemptStore,
     CSVStore,
     ExportStore,
@@ -254,6 +255,14 @@ class _SittingChange(BaseModel):
     day: str | None = None
     score_raw: float | None = None
     score_total: float | None = None
+
+
+def _is_file(path: str) -> bool:
+    """Whether *path* is a file; one that may not be looked at is not there."""
+    try:
+        return Path(path).is_file()
+    except OSError:
+        return False
 
 
 def _by_component(
@@ -535,7 +544,7 @@ class Api:
         frozen = {}
         if sitting.kind != "paper":
             # A deleted or unreadable record leaves the syllabus to go by.
-            with suppress(OSError, ValueError, KeyError):
+            with suppress(*UNREADABLE_EXPORT):
                 frozen = self._exports.read(sitting.source).papers
         return {
             pid: frozen[pid].topics if pid in frozen else self.topics_for(pid)
@@ -592,7 +601,7 @@ class Api:
             if record is None:
                 continue
             paths = {"qp": record.qp_path, "ms": record.ms_path}
-            kinds = [k for k, p in paths.items() if p and Path(p).is_file()]
+            kinds = [k for k, p in paths.items() if p and _is_file(p)]
             if kinds:
                 papers[pid] = kinds
         return {
@@ -601,17 +610,17 @@ class Api:
             "questions": questions,
             "topics": self._sitting_topics(sitting, paper_ids),
             "papers": papers,
-            "has_answer": Path(sitting.answer_path).is_file(),
+            "has_answer": _is_file(sitting.answer_path),
         }
 
     def answer_pdf(self, sitting_id: str) -> Payload:
         """The PDF handed in for a sitting, base64. By id, so the page can only
         ever read a file a sitting already points at."""
         try:
-            path = Path(self._sitting(sitting_id).answer_path)
-            if not path.is_file():
+            path = self._sitting(sitting_id).answer_path
+            if not _is_file(path):
                 return {"success": False, "error": "找不到答卷文件"}
-            data = path.read_bytes()
+            data = Path(path).read_bytes()
         except (OSError, ValueError, KeyError) as exc:
             return _unreadable(exc)
         return {"success": True, "data": base64.b64encode(data).decode()}
@@ -653,10 +662,17 @@ class Api:
         with self._write_lock:
             try:
                 topics = self._sitting_topics(self._sitting(sitting_id), [paper_id])
-                edit_question(
-                    self._book(), sitting_id, paper_id, question_id, wanted,
-                    topics[paper_id],
-                )
+                try:
+                    edit_question(
+                        self._book(), sitting_id, paper_id, question_id, wanted,
+                        topics[paper_id],
+                    )
+                except KeyError:
+                    # The sitting was found just above, under the same lock.
+                    return {
+                        "success": False,
+                        "error": f"找不到这道题：{paper_id} {question_id}",
+                    }
             except _REFUSED as exc:
                 return _invalid(exc)
         return {"success": True}
@@ -667,15 +683,25 @@ class Api:
 
         The notes are pruned on a thread of their own: a rewrite holds them
         across a model call, and the delete does not wait for that."""
-        with self._write_lock:
-            try:
-                gone = delete(self._book(), sitting_id)
-            except _REFUSED as exc:
-                return _invalid(exc)
-        threading.Thread(
-            target=self._forget_in_notes, args=(gone,),
-            name="tutor-notes", daemon=True,
-        ).start()
+        # Named before anything is written: a delete cut short may leave no
+        # rows for the retry to name. Pruning keeps what still has a row.
+        named: list[tuple[str, str]] = []
+        try:
+            with self._write_lock:
+                named = [
+                    (r.paper_id, r.question_id)
+                    for r in [*self._attempts.load_all(), *self._mistakes.load_all()]
+                    if r.sitting_id == sitting_id
+                ]
+                delete(self._book(), sitting_id)
+        except _REFUSED as exc:
+            return _invalid(exc)
+        finally:
+            if named:
+                threading.Thread(
+                    target=self._forget_in_notes, args=(named,),
+                    name="tutor-notes", daemon=True,
+                ).start()
         return {"success": True}
 
     # -- manage: mistakes ----------------------------------------------------
@@ -891,7 +917,7 @@ class Api:
         """Typeset a graded export's answers from its snapshot."""
         try:
             manifest = self._exports.read(export_id)
-        except (OSError, ValueError, KeyError) as exc:
+        except UNREADABLE_EXPORT as exc:
             return {"success": False, "error": f"读不了这条导出记录：{describe(exc)}"}
         try:
             graded = any(s.source == export_id for s in self._sittings.load_all())
@@ -917,7 +943,7 @@ class Api:
         """Save an export's blank paper again, where the user picks."""
         try:
             data = self._exports.blank_pdf(export_id)
-        except (OSError, ValueError, KeyError) as exc:
+        except UNREADABLE_EXPORT as exc:
             return {"success": False, "error": f"读不了这条导出记录：{describe(exc)}"}
         return _save_to_chosen_file(data, f"{export_id}.pdf", ("PDF (*.pdf)",))
 
@@ -1163,7 +1189,7 @@ class Api:
             }
         try:
             manifest = self._exports.read(export_id)
-        except (OSError, ValueError, KeyError) as exc:
+        except UNREADABLE_EXPORT as exc:
             return {"success": False, "error": f"读不了这条导出记录：{describe(exc)}"}
         topics = {pid: paper.topics for pid, paper in manifest.papers.items()}
 
@@ -1536,19 +1562,20 @@ class Api:
         threading.Thread(target=work, name="tutor-notes", daemon=True).start()
 
     def _forget_in_notes(self, questions: list[tuple[str, str]]) -> None:
-        try:
-            with _notes_lock:
-                # Read under the lock: a sitting recorded while this waited
-                # keeps its questions filed.
-                records = self._attempts.load_all()
-                for (subject_id, component), gone in _by_component(questions).items():
+        for (subject_id, component), gone in _by_component(questions).items():
+            try:
+                with _notes_lock:
+                    # Read under the lock: a sitting recorded while this waited
+                    # keeps its questions filed.
                     forget_questions(
-                        records, subject_id=subject_id, component=component,
-                        questions=gone,
+                        self._attempts.load_all(), subject_id=subject_id,
+                        component=component, questions=gone,
                     )
-        except Exception:
-            # The sitting is gone; a note is only advice drawn from it.
-            _log.exception("tutor notes still name a deleted sitting")
+            except Exception:
+                # A note is only advice drawn from the rows.
+                _log.exception(
+                    "tutor note for %s P%s not pruned", subject_id, component,
+                )
 
     def tutor_notes(self, subject_id: str, component: str) -> str | None:
         """The tutor's note on one syllabus's Paper *component*, if written."""
@@ -1784,7 +1811,7 @@ class Api:
             return {"success": False, "error": "没有配置 SMTP，先在设置里填邮箱。"}
         try:
             data = self._exports.blank_pdf(export_id)
-        except (OSError, ValueError, KeyError) as exc:
+        except UNREADABLE_EXPORT as exc:
             return {"success": False, "error": f"读不了这条导出记录：{describe(exc)}"}
         mailer = GoodNotesMailer(config=self._mail, store=self._store)
         return mailer.send_pdf(export_id, data).model_dump(mode="json")

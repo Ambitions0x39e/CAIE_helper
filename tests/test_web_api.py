@@ -862,7 +862,7 @@ def test_a_typed_score_needs_no_paper_in_the_library(api: Api) -> None:
         (("9702", 45, 60, "2026-10-01"), "不是卷号: '9702'"),
         (("9702_s25_qp_21", 45, 60, "abc"), "日期不对：abc"),
         (("9702_s25_qp_21", 45, 60, ""), "日期不对："),
-        (("9702_s25_qp_21", 45, 60, "0001-01-01"), "日期不对：0001-01-01"),
+        (("9702_s25_qp_21", 45, 60, "2026-02-30"), "日期不对：2026-02-30"),
     ],
 )
 def test_a_bad_score_or_day_is_a_result(api: Api, args: tuple, said: str) -> None:
@@ -1607,7 +1607,7 @@ def test_edits_that_cannot_stand_are_results(api: Api) -> None:
         api.edit_question(sid, _PAPER, "9", {"score": 1}),
         api.edit_question(sid, _PAPER, "1", None),  # type: ignore[arg-type]
         api.edit_sitting(sid, {"day": "2026-13-01"}),
-        api.edit_sitting(sid, {"day": "0002-01-01"}),
+        api.edit_sitting(sid, {"day": "2026-02-30"}),
         api.edit_sitting(sid, {"day": 3}),
         api.edit_sitting(sid, {"score_raw": 1}),
         api.edit_sitting(sid, {"title": "x"}),
@@ -1708,3 +1708,135 @@ def test_a_rewrite_that_waited_reads_the_attempts_left(
     _join_notes()
 
     assert seen == [[]]
+
+
+def _damage(path: Path, how: str) -> None:
+    if how == "junk":
+        path.write_bytes(b"junk")
+        return
+    data = bytearray(path.read_bytes())
+    # The first member's deflate stream follows its 30-byte header and name.
+    start = 30 + len("manifest.json")
+    data[start:start + 4] = b"\xff" * 4
+    path.write_bytes(bytes(data))
+
+
+@pytest.mark.parametrize("how", ["junk", "deflate"])
+def test_a_damaged_export_leaves_its_sitting_usable(
+    api: Api, tmp_path, how: str,
+) -> None:
+    api._exports.write(
+        ExportManifest(
+            export_id=_EXPORT, kind="practice", title="t",
+            created_at=datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC),
+            questions=[], papers={},
+        ),
+        b"%PDF",
+    )
+    _damage(tmp_path / "exports" / f"{_EXPORT}.cpd", how)
+    sid = _graded_sitting(api)
+    api._sittings.put(api._sittings.load_all()[0].model_copy(
+        update={"kind": "practice", "source": _EXPORT},
+    ))
+
+    out = api.sitting(sid)
+    assert out["success"] is True
+    assert out["topics"] == {_PAPER: {"7": "Equilibria", "8": "Kinetics"}}
+    assert api.edit_question(sid, _PAPER, "1", {"score": 1}) == {"success": True}
+    assert api.exports() == []
+    assert api.export_answers(_EXPORT)["success"] is False
+
+
+@pytest.mark.parametrize("locked", ["_attempts", "_mistakes", "_sittings"])
+def test_a_delete_cut_short_still_prunes_the_notes(
+    api: Api, monkeypatch, locked: str,
+) -> None:
+    """The retry finds no rows to name, so the first try has to."""
+    sid = _graded_sitting(api)
+    pruned: list[set[tuple[str, str]]] = []
+    monkeypatch.setattr(
+        "app_web.api.forget_questions",
+        lambda records, **kw: pruned.append(set(kw["questions"])),
+    )
+    with monkeypatch.context() as patched:
+        store = getattr(api, locked)
+        write = "delete" if locked == "_sittings" else "save_all"
+        patched.setattr(store, write, _locked)
+        assert api.delete_sitting(sid)["success"] is False
+    _join_notes()
+
+    assert pruned == [{(_PAPER, q) for q in ("1", "2", "3")}]
+    assert api.delete_sitting(sid) == {"success": True}
+    _join_notes()
+
+
+def test_a_file_that_cannot_be_looked_at_is_not_there(
+    api: Api, stored_paper, monkeypatch,
+) -> None:
+    _put_sitting(api, source=stored_paper.paper_id, answer_path="answers.pdf")
+    api.topics_for = lambda _: None  # type: ignore[method-assign]
+
+    # Read beforehand: the store looks at the paths itself.
+    api._store.load_all = lambda: [stored_paper]  # type: ignore[method-assign]
+    looked = Path.is_file
+
+    def denied(path: Path) -> bool:
+        if path.suffix == ".pdf":
+            raise PermissionError(13, "Permission denied")
+        return looked(path)
+
+    monkeypatch.setattr(Path, "is_file", denied)
+    out = api.sitting("s1")
+    answer = api.answer_pdf("s1")
+    monkeypatch.undo()
+
+    assert (out["success"], out["papers"], out["has_answer"]) == (True, {}, False)
+    assert answer["success"] is False
+
+
+def test_one_components_note_failing_leaves_the_others_pruned(
+    api: Api, monkeypatch,
+) -> None:
+    pruned: list[str] = []
+
+    def forget(_records: object, *, component: str, **__: object) -> None:
+        if component == "2":
+            _locked()
+        pruned.append(component)
+
+    monkeypatch.setattr("app_web.api.forget_questions", forget)
+
+    api._forget_in_notes([(_PAPER, "1"), ("9701_s25_qp_42", "1")])
+
+    assert pruned == ["4"]
+
+
+def test_a_day_the_platform_cannot_place_is_a_result(api: Api, monkeypatch) -> None:
+    """Windows raises for years before 1970."""
+    _put_sitting(api)
+
+    def refuse(*_: object) -> None:
+        raise OSError(22, "Invalid argument")
+
+    monkeypatch.setattr("app_web.api.on_day", refuse)
+    said = {"success": False, "error": "日期不对：1969-01-01"}
+
+    assert api.edit_sitting("s1", {"day": "1969-01-01"}) == said
+    assert api.record_score(_PAPER, 1, 2, "1969-01-01") == said
+
+
+@pytest.mark.parametrize(
+    ("change", "question", "said"),
+    [
+        ({"score": "1"}, "1", "得分不是数字"),
+        ({"score": 1}, "9", f"找不到这道题：{_PAPER} 9"),
+    ],
+)
+def test_a_refused_question_edit_says_why(
+    api: Api, change: dict[str, object], question: str, said: str,
+) -> None:
+    sid = _graded_sitting(api)
+
+    out = api.edit_question(sid, _PAPER, question, change)
+
+    assert out == {"success": False, "error": said}

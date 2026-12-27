@@ -14,8 +14,6 @@ import csv
 import itertools
 import os
 import shutil
-import zipfile
-import zlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -27,6 +25,7 @@ from pydantic import ValidationError
 from core.errors import describe, describe_row
 from core.models import AttemptRecord, ExportManifest, MistakeRecord, Sitting
 from core.storage import (
+    DAMAGED_EXPORT,
     AttemptStore,
     ExportStore,
     MistakeStore,
@@ -202,7 +201,7 @@ def _manifests(folder: Path) -> list[ExportManifest]:
                 continue
             try:
                 manifests.append(store.read(path.stem))
-            except (ValueError, KeyError, zipfile.BadZipFile, zlib.error, EOFError):
+            except DAMAGED_EXPORT:
                 # Damaged for good: refusing it would refuse every later start.
                 continue
     except OSError as exc:
