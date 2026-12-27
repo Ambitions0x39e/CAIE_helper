@@ -454,7 +454,7 @@ function IconCell({
 }) {
   const [open, setOpen] = useState(false)
   // Unread is neither sat nor unsat.
-  const tone = latest === undefined ? 'text-muted' : latest ? 'text-accent' : 'text-faint'
+  const tone = latest === undefined ? 'text-muted' : latest ? 'text-ok' : 'text-faint'
   // Seven do not fit the square, and the QP's preview switches to the MS.
   const offered = paper.qp_path ? actions.filter((a) => a.key !== 'ms') : actions
   const ring = ringOffsets(offered.length, RING_SPACING)

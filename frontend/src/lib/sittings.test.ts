@@ -13,7 +13,6 @@ import {
   practisedIn,
   sittingsOf,
   stats,
-  subjectsOf,
   tally,
   whole,
 } from './sittings.ts'
@@ -161,14 +160,6 @@ describe('practisedIn', () => {
 test('localDay 用本地时区', () => {
   const at = new Date(2026, 9, 1, 0, 30)
   assert.equal(localDay(at.toISOString()), '2026-10-01')
-})
-
-test('科目取标题里独立的四位数字', () => {
-  const at = '2026-10-01T10:00:00+08:00'
-  const titled = (title: string) => subjectsOf(sat('exp1', 1, 2, at, { title }))
-  assert.deepEqual(titled('9702_s25_qp_21'), ['9702'])
-  assert.deepEqual(titled('9702 P4 · 17'), ['9702'])
-  assert.deepEqual(titled('错题 · 9702 9231'), ['9702', '9231'])
 })
 
 test('一份卷的作答不分大小写', () => {

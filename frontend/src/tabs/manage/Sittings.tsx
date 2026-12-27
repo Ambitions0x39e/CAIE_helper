@@ -1,5 +1,5 @@
 import { useKept } from '../../lib/kept'
-import { localDay, pct, subjectsOf } from '../../lib/sittings'
+import { localDay, pct } from '../../lib/sittings'
 import type { Sitting } from '../../lib/types'
 import { useSittings } from '../../lib/useSittings'
 import { openSitting } from '../../sitting/host'
@@ -23,30 +23,15 @@ const kindLabel = (kind: Sitting['kind']) => KINDS.find((k) => k.id === kind)?.l
 export function Sittings() {
   const all = useSittings()
   const [kind, setKind] = useKept<KindId>('manage.sittings.kind', ALL)
-  const [subject, setSubject] = useKept<string>('manage.sittings.subject', ALL)
 
   if (all === null) return null
 
-  const subjects = [...new Set(all.flatMap(subjectsOf))].sort()
-  // A subject goes with its last sitting.
-  const picked = subjects.includes(subject) ? subject : ALL
   // They arrive the latest done first.
-  const shown = all.filter(
-    (s) =>
-      (kind === ALL || s.kind === kind) &&
-      (picked === ALL || subjectsOf(s).includes(picked)),
-  )
+  const shown = all.filter((s) => kind === ALL || s.kind === kind)
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <SegmentedStrip
-          items={[ALL, ...subjects].map((id) => ({ id, label: id === ALL ? '全部' : id }))}
-          value={picked}
-          onChange={setSubject}
-        />
-        <SegmentedStrip items={KINDS} value={kind} onChange={setKind} />
-      </div>
+      <SegmentedStrip items={KINDS} value={kind} onChange={setKind} />
 
       <div>
         {shown.length === 0 && <div className="text-muted">没有作答。</div>}

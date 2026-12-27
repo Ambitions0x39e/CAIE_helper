@@ -68,12 +68,6 @@ export function latestOf(all: readonly Sitting[], paperId: string): Sitting | nu
   return whole(sittingsOf(all, paperId)).at(-1) ?? null
 }
 
-/** The syllabuses a sitting belongs under: the four-digit codes standing alone
- * in its title. A batch of mistakes can name two. */
-export function subjectsOf(s: Sitting): string[] {
-  return [...new Set(s.title.match(/(?<![\dA-Za-z])\d{4}(?![\dA-Za-z])/g))]
-}
-
 /** Full marks of the last paper sat from the same syllabus and component. */
 export function lastTotal(all: readonly Sitting[], paperId: string): number | null {
   const component = (id: string) => `${syllabusIdOf(id)}/${paperDigit(id)}`
