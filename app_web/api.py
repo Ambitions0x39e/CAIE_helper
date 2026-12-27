@@ -17,6 +17,7 @@ frontend only ever reads `success`.
 from __future__ import annotations
 
 import datetime
+import errno
 import logging
 import shutil
 import tempfile
@@ -44,7 +45,6 @@ from core.models import (
     MistakeRecord,
     PaperRecord,
     PaperType,
-    Sitting,
 )
 from core.settings import GraderConfig, MailConfig, app_settings
 from core.storage import (
@@ -204,7 +204,10 @@ def _invalid(exc: Exception) -> Payload:
     if isinstance(exc, KeyError):
         return {"success": False, "error": "找不到这次作答"}
     if isinstance(exc, OSError):
-        return {"success": False, "error": f"保存失败：{describe(exc)}"}
+        # With no file to name, only a full disk says more than an errno.
+        nameless = exc.filename is None and exc.errno != errno.ENOSPC
+        said = "文件读写出错" if nameless else describe(exc)
+        return {"success": False, "error": f"保存失败：{said}"}
     return {"success": False, "error": describe(exc)}
 
 
@@ -434,17 +437,12 @@ class Api:
     def _book(self) -> Book:
         return Book(self._sittings, self._attempts, self._mistakes)
 
-    def _all_sittings(self) -> list[Sitting]:
-        # Under the lock: a file being rewritten reads as cut off halfway.
-        with self._write_lock:
-            return self._sittings.load_all()
-
     def sittings(self) -> list[Payload]:
         """Every score on record, the latest done first."""
         return [
             s.model_dump(mode="json")
             for s in sorted(
-                self._all_sittings(), key=lambda s: s.done_at, reverse=True,
+                self._sittings.load_all(), key=lambda s: s.done_at, reverse=True,
             )
         ]
 
@@ -474,7 +472,8 @@ class Api:
     # -- manage: mistakes ----------------------------------------------------
 
     def mistakes(self) -> list[Payload]:
-        """Every recorded lost mark, oldest first (the store is append-only)."""
+        """Every recorded lost mark, in the table's own order: exporting names
+        a row by its position here."""
         return [r.model_dump(mode="json") for r in self._mistakes.load_all()]
 
     def mistake_topic_keys(self) -> list[str]:
@@ -492,43 +491,46 @@ class Api:
     def retag_mistake(
         self, paper_id: str, question_id: str, topic_id: str | None,
     ) -> Payload:
-        """Re-file one mistake under a different topic; None clears the tag.
+        """Re-file one question's mistakes under a different topic, in every
+        sitting that has one; None clears the tag.
 
-        The store is append-only and has no update, so the whole file is
-        rewritten with the one row replaced. The question's attempt rows are
-        re-filed with it, or a topic's loss rate would count the mistake under
-        one topic and the attempt under another.
+        The question's attempt rows are re-filed with them, or a topic's loss
+        rate would count the mistake under one topic and the attempt under
+        another.
         """
         topics = self.topics_for(paper_id) or {}
+
+        def refiled[T: (MistakeRecord, AttemptRecord)](record: T) -> T:
+            if (record.paper_id, record.question_id) != (paper_id, question_id):
+                return record
+            return retag(record, topic_id, topics)
+
         with self._write_lock:
-            records = self._mistakes.load_all()
-            hit = False
-            rewritten = []
-            for record in records:
-                if record.paper_id == paper_id and record.question_id == question_id:
-                    rewritten.append(retag(record, topic_id, topics))
-                    hit = True
-                else:
-                    rewritten.append(record)
-            if not hit:
-                return {
-                    "success": False,
-                    "error": f"找不到这条错题：{paper_id} {question_id}",
-                }
-            self._mistakes.save_all(rewritten)
-            self._attempts.save_all([
-                retag(a, topic_id, topics)
-                if a.paper_id == paper_id and a.question_id == question_id else a
-                for a in self._attempts.load_all()
-            ])
+            try:
+                # Both read before either is written: an unreadable attempts
+                # table must not leave the mistakes re-filed alone.
+                mistakes = self._mistakes.load_all()
+                attempts = self._attempts.load_all()
+                if not any(
+                    (m.paper_id, m.question_id) == (paper_id, question_id)
+                    for m in mistakes
+                ):
+                    return {
+                        "success": False,
+                        "error": f"找不到这条错题：{paper_id} {question_id}",
+                    }
+                self._mistakes.save_all([refiled(m) for m in mistakes])
+                self._attempts.save_all([refiled(a) for a in attempts])
+            except _REFUSED as exc:
+                return _invalid(exc)
         return {"success": True}
 
     def _chosen_mistakes(self, indices: list[int]) -> list[MistakeRecord]:
         """The ticked rows, in store order.
 
-        Keyed by position rather than by `paper_id`/`question_id`: the store is
-        append-only, so a position is stable, while a re-grade repeats the same
-        paper and question and would make a key ambiguous.
+        Keyed by position in what `mistakes` returned rather than by
+        `paper_id`/`question_id`: two sittings of one paper repeat the same
+        paper and question, which would make a key ambiguous.
         """
         records = self._mistakes.load_all()
         return [records[i] for i in sorted(indices) if 0 <= i < len(records)]
@@ -683,7 +685,7 @@ class Api:
         except (OSError, ValueError, KeyError) as exc:
             return {"success": False, "error": f"读不了这条导出记录：{describe(exc)}"}
         try:
-            graded = any(s.source == export_id for s in self._all_sittings())
+            graded = any(s.source == export_id for s in self._sittings.load_all())
         except (OSError, ValueError) as exc:
             return {"success": False, "error": describe(exc)}
         if not graded:
@@ -1126,43 +1128,13 @@ class Api:
             if e is None or e in ERROR_TYPES
         }
 
-        by_paper: dict[str, list[QuestionResult]] = {}
-        for r in run.results:
-            by_paper.setdefault(r.paper_id, []).append(r)
-
         with self._write_lock:
             now = _now()
-            mistakes: list[MistakeRecord] = []
-            attempts: list[AttemptRecord] = []
-            score = max_score = 0.0
             try:
                 whole = tidy_paper_id(paper_id) if run.sheet.kind == "paper" else None
-                for graded_as, model_results in by_paper.items():
-                    pid = whole or graded_as
-                    scores: dict[str, float] = {}
-                    results = []
-                    for r in model_results:
-                        key = f"{graded_as}:{r.question}"
-                        if key in typed:
-                            scores[r.question] = typed[key]
-                        picked: dict[str, Any] = {}
-                        if key in topic_picks:
-                            picked["topic"] = topic_picks[key]
-                        if key in error_picks:
-                            picked["error_type"] = error_picks[key]
-                        results.append(r.model_copy(update=picked) if picked else r)
-                    summary = summarise_scores(results, scores)
-                    score += summary.score
-                    max_score += summary.max_score
-                    topics = self.topics_for(pid) if whole else run.topics_of(pid)
-                    mistakes += mistakes_from_results(
-                        results, paper_id=pid, topics=topics, scores=scores,
-                        timestamp=now,
-                    )
-                    attempts += attempts_from_results(
-                        results, model_results=model_results, paper_id=pid,
-                        topics=topics, scores=scores, timestamp=now,
-                    )
+                attempts, mistakes, score, max_score = self._marked_rows(
+                    run, whole, typed, topic_picks, error_picks, now,
+                )
                 source = whole or run.sheet.export_id or ""
                 sitting = record_run(
                     self._book(),
@@ -1205,6 +1177,52 @@ class Api:
             "max_score": max_score,
         }
 
+    def _marked_rows(
+        self,
+        run: _Run,
+        whole: str | None,
+        typed: dict[str, float],
+        topic_picks: dict[str, str | None],
+        error_picks: dict[str, str | None],
+        now: datetime.datetime,
+    ) -> tuple[list[AttemptRecord], list[MistakeRecord], float, float]:
+        """*run*'s attempts and mistakes with the student's picks applied, and
+        its score and full marks. A whole paper's rows are filed under *whole*,
+        an export's under the paper each question came from."""
+        by_paper: dict[str, list[QuestionResult]] = {}
+        for r in run.results:
+            by_paper.setdefault(r.paper_id, []).append(r)
+
+        attempts: list[AttemptRecord] = []
+        mistakes: list[MistakeRecord] = []
+        score = max_score = 0.0
+        for graded_as, model_results in by_paper.items():
+            pid = whole or graded_as
+            scores: dict[str, float] = {}
+            results = []
+            for r in model_results:
+                key = f"{graded_as}:{r.question}"
+                if key in typed:
+                    scores[r.question] = typed[key]
+                picked: dict[str, Any] = {}
+                if key in topic_picks:
+                    picked["topic"] = topic_picks[key]
+                if key in error_picks:
+                    picked["error_type"] = error_picks[key]
+                results.append(r.model_copy(update=picked) if picked else r)
+            summary = summarise_scores(results, scores)
+            score += summary.score
+            max_score += summary.max_score
+            topics = self.topics_for(pid) if whole else run.topics_of(pid)
+            mistakes += mistakes_from_results(
+                results, paper_id=pid, topics=topics, scores=scores, timestamp=now,
+            )
+            attempts += attempts_from_results(
+                results, model_results=model_results, paper_id=pid,
+                topics=topics, scores=scores, timestamp=now,
+            )
+        return attempts, mistakes, score, max_score
+
     def _refresh_notes_later(self, questions: list[tuple[str, str]]) -> None:
         """File the confirmed questions into their components' tutor notes,
         on a thread of its own.
@@ -1225,7 +1243,7 @@ class Api:
         if not by_component:
             return
         records = self._attempts.load_all()
-        # Appended in time order, so a re-graded question's latest comment wins.
+        # A question has a row per sitting; the last one in the table wins.
         comments = {
             (m.paper_id, m.question_id): m.comment for m in self._mistakes.load_all()
         }
@@ -1452,8 +1470,8 @@ class Api:
         the rank-sum verdict on them when they are one component's."""
         wanted = set(sitting_ids)
         try:
-            chosen = [s for s in self._all_sittings() if s.sitting_id in wanted]
-        except ValueError:
+            chosen = [s for s in self._sittings.load_all() if s.sitting_id in wanted]
+        except (OSError, ValueError):
             chosen = []
         return self._grade_lines.trend(chosen).model_dump(mode="json")
 

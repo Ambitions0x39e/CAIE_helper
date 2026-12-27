@@ -24,7 +24,7 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
-from core.errors import describe
+from core.errors import describe, describe_row
 from core.models import AttemptRecord, ExportManifest, MistakeRecord, Sitting
 from core.storage import (
     AttemptStore,
@@ -32,9 +32,10 @@ from core.storage import (
     MistakeStore,
     SittingStore,
     _cell,
-    _nullable_dt,
-    _nullable_float,
-    _reading,
+    _flush,
+    _number,
+    _read_rows,
+    _when,
     _write_rows,
 )
 
@@ -119,8 +120,6 @@ def migrate(base: Path) -> bool:
     AttemptStore(staged["attempts.csv"]).save_all(attempts)
     SittingStore(staged["sittings.csv"]).save_all(sittings)
     _write_rows(staged["data.csv"], _PAPER_COLUMNS, [p.files for p in papers])
-    for path in staged.values():
-        _flush(path)
     for name, path in staged.items():
         os.replace(path, base / name)
     return True
@@ -131,30 +130,19 @@ def _load[T](path: Path, convert: Callable[[_Row], T]) -> list[T]:
     A missing file has no rows."""
     if not path.exists():
         return []
-    try:
-        with _reading(path) as fh:
-            rows = list(csv.DictReader(fh))
-    except (UnicodeDecodeError, csv.Error) as exc:
-        raise ValueError(f"{path.name} 读不出来：{exc}") from exc
     records: list[T] = []
     errors: list[str] = []
-    for n, row in enumerate(rows, 1):
+    for n, row in enumerate(_read_rows(path), 1):
         try:
             records.append(convert(row))
         # Not only ValueError: a date outside the platform's range is an
         # OSError or OverflowError.
         except (ValueError, OSError, OverflowError) as exc:
             where = f"{_cell(row, 'paper_id')} {_cell(row, 'question_id')}".strip()
-            errors.append(f"{path.name} 第 {n} 条 {where}：{_reason(exc)}")
+            errors.append(f"{path.name} 第 {n} 条 {where}：{describe_row(exc)}")
     if errors:
         raise ValueError("\n".join(errors))
     return records
-
-
-def _reason(exc: Exception) -> str:
-    """What is wrong, led by the field when one is to blame."""
-    field = exc.errors()[0]["loc"] if isinstance(exc, ValidationError) else ()
-    return " ".join([*map(str, field), describe(exc)])
 
 
 def _aware(when: datetime) -> datetime:
@@ -170,8 +158,8 @@ def _old_paper(row: _Row) -> _OldPaper:
     status = _cell(row, "status")
     if status not in {"Pending", "Completed"}:
         raise ValueError(f"status 不是 Pending 或 Completed: {status!r}")
-    when = _nullable_dt(_cell(row, "timestamp"))
-    done_at = _aware(when) if when else None
+    dated = bool(_cell(row, "timestamp"))
+    done_at = _aware(_when(row, "timestamp")) if dated else None
     sitting = None
     if status == "Completed":
         sitting = Sitting.model_validate({
@@ -180,8 +168,8 @@ def _old_paper(row: _Row) -> _OldPaper:
             "source": paper_id,
             "title": paper_id,
             "done_at": done_at or datetime.max.replace(tzinfo=UTC),
-            "score_raw": _nullable_float(_cell(row, "score_raw")),
-            "score_total": _nullable_float(_cell(row, "score_total")),
+            "score_raw": _number(row, "score_raw"),
+            "score_total": _number(row, "score_total"),
         })
     return _OldPaper(files, done_at, sitting)
 
@@ -250,7 +238,7 @@ def _graded_exports(
         except ValidationError as exc:
             papers = " ".join(sorted({a.paper_id for a in own}))
             raise ValueError(
-                f"{manifest.export_id}.cpd {papers}：{_reason(exc)}"
+                f"{manifest.export_id}.cpd {papers}：{describe_row(exc)}"
             ) from exc
     return sittings
 
@@ -272,10 +260,3 @@ def _back_up(base: Path) -> None:
         ["backup-2.x"], (f"backup-2.x-{n}" for n in itertools.count(2))
     )
     staged.rename(next(base / n for n in names if not (base / n).exists()))
-
-
-def _flush(path: Path) -> None:
-    """Force *path* to the disk. A rename can outlive a power cut that its
-    file's contents did not, which would leave an empty table in place."""
-    with path.open("r+b") as fh:
-        os.fsync(fh.fileno())

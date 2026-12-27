@@ -135,8 +135,8 @@ def group_by_paper(
 ) -> dict[str, list[MistakeRecord]]:
     """Records bucketed by paper, papers in first-seen order.
 
-    First-seen rather than sorted: the store is append-only, so that is
-    chronological, and the newest paper stays where the user left it.
+    First-seen rather than sorted: that is the order the papers' rows were
+    saved in, so the newest one comes last.
     """
     grouped: dict[str, list[MistakeRecord]] = {}
     for record in records:

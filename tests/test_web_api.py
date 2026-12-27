@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import base64
 import datetime
+import errno
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -237,6 +238,18 @@ def test_invalid_unwraps_the_validators_own_message() -> None:
 def test_a_sitting_that_is_not_there_is_said_in_words() -> None:
     exc = KeyError("sitting_id 'x' not found in store")
     assert _invalid(exc) == {"success": False, "error": "找不到这次作答"}
+
+
+@pytest.mark.parametrize(
+    ("exc", "said"),
+    [
+        (OSError(22, "Invalid argument"), "保存失败：文件读写出错"),
+        (PermissionError(13, "Permission denied"), "保存失败：文件读写出错"),
+        (OSError(errno.ENOSPC, "No space left"), "保存失败：磁盘空间不够"),
+    ],
+)
+def test_a_file_error_with_no_file_is_said_in_words(exc: OSError, said: str) -> None:
+    assert _invalid(exc) == {"success": False, "error": said}
 
 
 # -- serializability ---------------------------------------------------------
@@ -591,6 +604,9 @@ def test_the_trend_is_keyed_by_sitting(api: Api, monkeypatch) -> None:
     }
     json.dumps(out)
 
+    monkeypatch.setattr(api._sittings, "load_all", _locked)
+    assert api.trend(ids) == {"points": {}, "progress": None}
+
 
 # -- MCQ ---------------------------------------------------------------------
 
@@ -711,6 +727,25 @@ def test_retagging_a_mistake_retags_its_attempts(api: Api) -> None:
         ("2", "Kinetics"),
         ("3", "Equilibria"),
     ]
+
+
+@pytest.mark.parametrize("step", ["load_all", "save_all"])
+def test_a_retag_that_cannot_be_saved_is_a_result(
+    api: Api, monkeypatch, step: str,
+) -> None:
+    """An unreadable attempts table is found before the mistakes are written."""
+    _graded_run(api)
+    api.confirm_results(_PAPER)
+    before = api._mistakes.load_all()
+    with monkeypatch.context() as patched:
+        patched.setattr(api._attempts, step, _locked)
+        out = api.retag_mistake(_PAPER, "2", "8")
+    assert out == {
+        "success": False, "error": "保存失败：没有权限访问 attempts.csv",
+    }
+    if step == "load_all":
+        assert api._mistakes.load_all() == before
+    assert api.retag_mistake(_PAPER, "2", "8") == {"success": True}
 
 
 def test_a_confirmed_run_rewrites_its_components_note(

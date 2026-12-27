@@ -46,6 +46,8 @@ def test_validation_error_is_the_validators_message() -> None:
     ("exc", "said"),
     [
         (PermissionError(13, "Permission denied", "a.csv"), "没有权限访问 a.csv"),
+        (PermissionError(13, "Access is denied", "a.csv.tmp", 5, "a.csv"),
+         "没有权限访问 a.csv"),
         (OSError(22, "Invalid argument", "a.csv"), "读写不了 a.csv：Invalid argument"),
     ],
 )

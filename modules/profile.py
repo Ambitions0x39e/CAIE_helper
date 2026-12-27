@@ -42,8 +42,8 @@ class ComponentProfile:
 def latest_attempts(records: Iterable[AttemptRecord]) -> list[AttemptRecord]:
     """One row per (paper, question): the most recent grading of it.
 
-    The store is append-only, so a re-graded paper has two sets of rows;
-    counting both would weigh that paper twice.
+    Every sitting of a paper has its own rows; counting them all would weigh
+    a paper done twice double.
     """
     latest: dict[tuple[str, str], AttemptRecord] = {}
     for r in records:

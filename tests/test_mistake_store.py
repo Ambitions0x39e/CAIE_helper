@@ -92,7 +92,7 @@ def test_append_many_keeps_existing_rows_and_order(
 def test_regrading_a_paper_appends_a_second_set_of_rows(
     store: MistakeStore,
 ) -> None:
-    """Append-only, per the design doc: no dedup, no overwrite in v1."""
+    """Appending replaces nothing: two sittings may share a question."""
     store.append_many([_record("Q1", score=2.0)])
     store.append_many([_record("Q1", score=4.0)])
 
@@ -194,5 +194,5 @@ def test_negative_score_is_rejected() -> None:
 
 
 def test_blank_question_id_is_rejected() -> None:
-    with pytest.raises(ValidationError, match="cannot be empty"):
+    with pytest.raises(ValidationError, match="不能为空"):
         _record("   ")

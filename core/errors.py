@@ -22,13 +22,14 @@ _OPENAI_STATUS: dict[int, str] = {
 }
 
 
-#: Pydantic's own checks on a score, which would otherwise read in English.
+#: Pydantic's own checks on a field, which would otherwise read in English.
 _SCORE_FIELDS = {"score_raw": "得分", "score_total": "满分"}
-_NUMBER_ERRORS = {
+_FIELD_ERRORS = {
     "greater_than": "要大于 0",
     "greater_than_equal": "不能小于 0",
     "finite_number": "不是数字",
     "float_type": "不是数字",
+    "timezone_aware": "没有时区",
 }
 
 
@@ -45,8 +46,8 @@ def describe(exc: BaseException) -> str:
         # "Value error, " prefix.
         first = exc.errors()[0]
         field = _SCORE_FIELDS.get(str(first["loc"][-1])) if first["loc"] else None
-        if field and first["type"] in _NUMBER_ERRORS:
-            return field + _NUMBER_ERRORS[first["type"]]
+        if field and first["type"] in _FIELD_ERRORS:
+            return field + _FIELD_ERRORS[first["type"]]
         return str((first.get("ctx") or {}).get("error") or first["msg"])
     if isinstance(exc, requests.Timeout):
         return f"连接{_where(exc)}超时，稍后再试"
@@ -71,9 +72,23 @@ def describe(exc: BaseException) -> str:
     if isinstance(exc, FileNotFoundError):
         return f"找不到文件 {exc.filename}"
     if isinstance(exc, PermissionError):
-        return f"没有权限访问 {exc.filename}"
+        # A rename names both ends; the target is the file the user knows.
+        return f"没有权限访问 {exc.filename2 or exc.filename}"
     if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
         return "磁盘空间不够"
     if isinstance(exc, OSError) and exc.filename:
-        return f"读写不了 {exc.filename}：{exc.strerror}"
+        return f"读写不了 {exc.filename2 or exc.filename}：{exc.strerror}"
     return str(exc) or type(exc).__name__
+
+
+def describe_row(exc: Exception) -> str:
+    """What is wrong with a table row, led by the column to blame."""
+    if not isinstance(exc, ValidationError):
+        return describe(exc)
+    first = exc.errors()[0]
+    if first["type"] == "value_error":
+        said = describe(exc)
+    else:
+        said = _FIELD_ERRORS.get(first["type"], "格式不对")
+    # Only the column: the rest of loc is a position inside its JSON.
+    return " ".join([*map(str, first["loc"][:1]), said])

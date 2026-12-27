@@ -5,15 +5,16 @@ import datetime
 import json
 import os
 import re
+import threading
 import zipfile
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from pathlib import Path, PureWindowsPath
-from typing import IO, Any
+from typing import Any
 
 from pydantic import BaseModel
 
-from core.errors import describe
+from core.errors import describe_row
 from core.models import (
     AttemptRecord,
     ExportManifest,
@@ -36,25 +37,47 @@ _COLUMNS: list[str] = ["paper_id", "qp_path", "ms_path", "sent_to_gn"]
 # produces ``\r\r\n`` and a blank line between every row.
 
 
-@contextmanager
-def _reading(path: Path) -> Iterator[IO[str]]:
-    with path.open("r", encoding="utf-8", newline="") as fh:
-        yield fh
+#: Held while a table is open. Windows will not replace a file another thread
+#: has open for reading.
+_file_lock = threading.Lock()
 
 
-@contextmanager
-def _writing(path: Path) -> Iterator[IO[str]]:
-    with path.open("w", encoding="utf-8", newline="") as fh:
-        yield fh
+def _read_rows(path: Path) -> list[dict[str, str | None]]:
+    """Every row of *path*, or a ``ValueError`` naming a file that is no table."""
+    try:
+        with _file_lock, path.open("r", encoding="utf-8", newline="") as fh:
+            return list(csv.DictReader(fh))
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{path.name} 不是 UTF-8 编码") from exc
+    except csv.Error as exc:
+        raise ValueError(f"{path.name} 不是 CSV 表格：{exc}") from exc
 
 
 def _write_rows(
     path: Path, columns: list[str], rows: Sequence[Mapping[str, object]]
 ) -> None:
-    with _writing(path) as fh:
-        writer = csv.DictWriter(fh, fieldnames=columns)
-        writer.writeheader()
-        writer.writerows(rows)
+    """Replace *path* with *rows*, whole or not at all: these tables are the
+    only copy of the scores, and a write can be cut short anywhere."""
+    staged = path.with_name(f"{path.name}.tmp")
+    with _file_lock:
+        try:
+            with staged.open("w", encoding="utf-8", newline="") as fh:
+                writer = csv.DictWriter(fh, fieldnames=columns)
+                writer.writeheader()
+                writer.writerows(rows)
+            _flush(staged)
+            os.replace(staged, path)
+        except BaseException:
+            with suppress(OSError):
+                staged.unlink(missing_ok=True)
+            raise
+
+
+def _flush(path: Path) -> None:
+    """Force *path* to the disk. A rename can outlive a power cut that its
+    file's contents did not, which would leave an empty table in place."""
+    with path.open("r+b") as fh:
+        os.fsync(fh.fileno())
 
 
 def _cell(row: Mapping[str, str | None], key: str) -> str:
@@ -62,24 +85,38 @@ def _cell(row: Mapping[str, str | None], key: str) -> str:
     return (row.get(key) or "").strip()
 
 
-def _nullable_float(value: str) -> float | None:
-    """``""`` → None, leaving the field's own validator to judge the blank.
+def _number(row: Mapping[str, str | None], key: str) -> float | None:
+    """Blank → None, leaving the field's own validator to judge the blank.
 
     Never NaN: a blank cell parsed as NaN passes both the non-negative and the
     ``score <= max_score`` checks, since ``nan < 0`` and ``nan > max`` are both
     False — a mark that is silently neither too low nor too high. None cannot
     pass any of them.
     """
-    return float(value) if value else None
+    value = _cell(row, key)
+    try:
+        return float(value) if value else None
+    except ValueError as exc:
+        raise ValueError(f"{key} 不是数字: {value!r}") from exc
 
 
-def _nullable_dt(value: str) -> datetime.datetime | None:
-    return datetime.datetime.fromisoformat(value) if value else None
+def _when(row: Mapping[str, str | None], key: str) -> datetime.datetime:
+    value = _cell(row, key)
+    if not value:
+        raise ValueError(f"{key} 不是日期")
+    try:
+        return datetime.datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError(f"{key} 不是日期: {value!r}") from exc
 
 
-def _json_list(value: str) -> list[object]:
-    """A list cell; blank is the empty list."""
-    return json.loads(value) if value else []
+def _json_list(row: Mapping[str, str | None], key: str) -> object:
+    """A list cell; blank is the empty list. The model checks that it is one."""
+    value = _cell(row, key)
+    try:
+        return json.loads(value) if value else []
+    except ValueError as exc:
+        raise ValueError(f"{key} 格式不对") from exc
 
 
 def _list_cell(items: Sequence[object]) -> str:
@@ -108,19 +145,14 @@ def _load_validated[T: BaseModel](
     the file and every bad row — all at once rather than silently dropping
     any. The message reaches the page when a score cannot be saved.
     """
-    try:
-        with _reading(path) as fh:
-            rows = list(csv.DictReader(fh))
-    except (UnicodeDecodeError, csv.Error) as exc:
-        raise ValueError(f"{path.name} 读不出来：{exc}") from exc
     records: list[T] = []
     errors: list[str] = []
-    for n, row in enumerate(rows, 1):
+    for n, row in enumerate(_read_rows(path), 1):
         try:
             records.append(model.model_validate(to_dict(row), strict=False))
         # ValidationError, or a date, number or JSON cell that would not parse.
         except ValueError as exc:
-            errors.append(f"第 {n} 条：{describe(exc)}")
+            errors.append(f"第 {n} 条：{describe_row(exc)}")
     if errors:
         raise ValueError(
             f"{path.name} 有 {len(errors)} 条读不出来：\n" + "\n".join(errors)
@@ -221,8 +253,9 @@ class MistakeStore:
     """Persistence for MistakeRecord objects — the mistake notebook's store.
 
     A separate class rather than a generic rewrite of ``CSVStore``, whose
-    methods are typed to ``PaperRecord``. Append-only by design: there is no
-    ``update``, and re-grading a paper adds a second set of rows.
+    methods are typed to ``PaperRecord``. A row belongs to the sitting that
+    lost the mark: saving a sitting again replaces its own rows, and other
+    sittings of the same paper keep theirs.
     """
 
     def __init__(self, csv_path: Path = app_settings.mistakes_csv) -> None:
@@ -246,9 +279,9 @@ class MistakeStore:
     def append_many(self, records: Sequence[MistakeRecord]) -> None:
         """Append a whole grading run's mistakes in one rewrite.
 
-        Duplicates are allowed — see the class docs. One paper yields a dozen
-        or so rows at once; appending them one at a time would reload and
-        rewrite the file once per row.
+        Nothing is replaced, whichever sitting the rows name. One paper yields
+        a dozen or so rows at once; appending them one at a time would reload
+        and rewrite the file once per row.
         """
         if not records:
             return
@@ -257,10 +290,9 @@ class MistakeStore:
     def update_at(self, index: int, record: MistakeRecord) -> None:
         """Replace the row at *index* (its position in ``load_all``).
 
-        By position rather than by key: append-only means a re-grade repeats
-        the same (paper_id, question_id) pair, so nothing else identifies one
-        row. The caller reads with ``load_all`` and writes back the index it
-        got — which is exactly how the 错题本 tab already tracks its rows.
+        By position rather than by key: two sittings of one paper repeat the
+        same (paper_id, question_id) pair. The caller reads with ``load_all``
+        and writes back the index it got.
         """
         records = self.load_all()
         if not 0 <= index < len(records):
@@ -273,8 +305,8 @@ class MistakeStore:
     def delete(self, paper_id: str, question_id: str | None = None) -> None:
         """Remove one paper's rows, or just one question's within it.
 
-        Re-grades mean a (paper_id, question_id) pair can match several rows;
-        every match goes.
+        A (paper_id, question_id) pair can match a row from each sitting of
+        the paper; every match goes.
         """
         records = self.load_all()
         kept = [
@@ -310,10 +342,10 @@ class MistakeStore:
             "question_id": _cell(row, "question_id"),
             "topic_id": _cell(row, "topic_id") or None,
             "topic_name": _cell(row, "topic_name") or None,
-            "score": _nullable_float(_cell(row, "score")),
-            "max_score": _nullable_float(_cell(row, "max_score")),
+            "score": _number(row, "score"),
+            "max_score": _number(row, "max_score"),
             "comment": _cell(row, "comment"),
-            "timestamp": datetime.datetime.fromisoformat(_cell(row, "timestamp")),
+            "timestamp": _when(row, "timestamp"),
             "sitting_id": _cell(row, "sitting_id"),
         }
 
@@ -355,8 +387,7 @@ class AttemptStore:
 
     Kept apart from ``MistakeStore`` rather than widening it: the 错题本 reads
     its file as "the questions I got wrong", and a full-mark row there would
-    be one it has to filter out everywhere. Append-only for the same reason
-    as its sibling: a re-grade adds a second set of rows.
+    be one it has to filter out everywhere. Rows belong to sittings as its do.
     """
 
     def __init__(self, csv_path: Path = app_settings.attempts_csv) -> None:
@@ -388,12 +419,12 @@ class AttemptStore:
             "error_type": _cell(row, "error_type") or None,
             "model_topic_id": _cell(row, "model_topic_id") or None,
             "model_error_type": _cell(row, "model_error_type") or None,
-            "score": _nullable_float(_cell(row, "score")),
-            "max_score": _nullable_float(_cell(row, "max_score")),
-            "timestamp": datetime.datetime.fromisoformat(_cell(row, "timestamp")),
+            "score": _number(row, "score"),
+            "max_score": _number(row, "max_score"),
+            "timestamp": _when(row, "timestamp"),
             "sitting_id": _cell(row, "sitting_id"),
             "comment": _cell(row, "comment"),
-            "marks": _json_list(_cell(row, "marks")),
+            "marks": _json_list(row, "marks"),
         }
 
     @staticmethod
@@ -473,10 +504,10 @@ class SittingStore:
             "kind": _cell(row, "kind"),
             "source": _cell(row, "source"),
             "title": _cell(row, "title"),
-            "done_at": datetime.datetime.fromisoformat(_cell(row, "done_at")),
-            "score_raw": _nullable_float(_cell(row, "score_raw")),
-            "score_total": _nullable_float(_cell(row, "score_total")),
-            "missing": _json_list(_cell(row, "missing")),
+            "done_at": _when(row, "done_at"),
+            "score_raw": _number(row, "score_raw"),
+            "score_total": _number(row, "score_total"),
+            "missing": _json_list(row, "missing"),
             "answer_path": _cell(row, "answer_path"),
         }
 

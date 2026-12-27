@@ -55,7 +55,7 @@ class _GradedQuestion(BaseModel):
     def ids_must_be_non_empty(cls, v: str) -> str:
         v = v.strip()
         if not v:
-            raise ValueError("paper_id and question_id cannot be empty")
+            raise ValueError("不能为空")
         return v
 
     @field_validator("score", "max_score", mode="before")
@@ -81,9 +81,9 @@ class _GradedQuestion(BaseModel):
 class MistakeRecord(_GradedQuestion):
     """One question a grading run did not award full marks for.
 
-    Append-only: re-grading a paper writes a second set of rows rather than
-    replacing the first, and a question that later scores full marks does not
-    remove its earlier row (see the design doc's Edge Cases).
+    Saving a sitting again replaces that sitting's rows. Other sittings' rows
+    stay, so a question that scores full marks in a later sitting keeps the
+    row of the earlier one.
     """
 
     comment: str = ""
@@ -91,7 +91,7 @@ class MistakeRecord(_GradedQuestion):
 
 class AttemptRecord(_GradedQuestion):
     """One graded question, full marks included — the denominator the
-    mistake rows lack. Append-only, like ``MistakeRecord``.
+    mistake rows lack. Replaced with its sitting, like ``MistakeRecord``.
 
     ``error_type`` is None at full marks, and for a lost mark the grader
     could not classify.
@@ -162,7 +162,7 @@ class PaperRecord(BaseModel):
     def paper_id_must_be_non_empty(cls, v: str) -> str:
         v = v.strip()
         if not v:
-            raise ValueError("paper_id cannot be empty or whitespace")
+            raise ValueError("不能为空")
         return v
 
     @field_validator("qp_path", "ms_path")
@@ -220,4 +220,4 @@ class ExportManifest(BaseModel):
     questions: list[ExportedQuestion]
     papers: dict[str, ExportedPaper]
     #: Present in 2.x records; ``core/migrate.py`` reads it.
-    graded_at:datetime.datetime | None = None
+    graded_at: datetime.datetime | None = None
