@@ -16,7 +16,7 @@ import re
 from openai import OpenAI
 from pydantic import BaseModel
 
-from core.models import ERROR_TYPES, ErrorType, PaperType
+from core.models import ERROR_TYPES, ErrorType, MarkDetail, PaperType
 from core.settings import GraderConfig
 
 # ── Prompt registry — one template per paper type ──────────────
@@ -151,12 +151,6 @@ def _render_topic_block(topic_list: dict[str, str] | None) -> str:
         return ""
     topics = "\n".join(f"{tid}: {name}" for tid, name in topic_list.items())
     return _TOPIC_BLOCK_TEMPLATE.format(topics=topics)
-
-
-class MarkDetail(BaseModel):
-    code: str
-    awarded: bool
-    reason: str
 
 
 class QuestionResult(BaseModel):

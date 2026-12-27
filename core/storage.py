@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import datetime
+import json
 import os
 import re
 import zipfile
@@ -12,7 +13,13 @@ from typing import IO, Any
 
 from pydantic import BaseModel, ValidationError
 
-from core.models import AttemptRecord, ExportManifest, MistakeRecord, PaperRecord
+from core.models import (
+    AttemptRecord,
+    ExportManifest,
+    MistakeRecord,
+    PaperRecord,
+    Sitting,
+)
 from core.settings import app_settings
 
 # Canonical column order that matches PaperRecord fields + computed percentage
@@ -77,6 +84,15 @@ def _nullable_float(value: str) -> float | None:
 
 def _nullable_dt(value: str) -> datetime.datetime | None:
     return datetime.datetime.fromisoformat(value) if value else None
+
+
+def _json_list(value: str) -> list[object]:
+    """A list cell; blank is the empty list."""
+    return json.loads(value) if value else []
+
+
+def _list_cell(items: Sequence[object]) -> str:
+    return json.dumps(items, ensure_ascii=False) if items else ""
 
 
 def _local_pdf(path: str) -> str:
@@ -235,6 +251,7 @@ _MISTAKE_COLUMNS: list[str] = [
     "max_score",
     "comment",
     "timestamp",
+    "sitting_id",
 ]
 
 
@@ -335,6 +352,7 @@ class MistakeStore:
             "max_score": _nullable_float(_cell(row, "max_score")),
             "comment": _cell(row, "comment"),
             "timestamp": datetime.datetime.fromisoformat(_cell(row, "timestamp")),
+            "sitting_id": _cell(row, "sitting_id"),
         }
 
     @staticmethod
@@ -349,6 +367,7 @@ class MistakeStore:
             "max_score": record.max_score,
             "comment": record.comment,
             "timestamp": record.timestamp.isoformat(),
+            "sitting_id": record.sitting_id,
         }
 
 
@@ -363,6 +382,9 @@ _ATTEMPT_COLUMNS: list[str] = [
     "score",
     "max_score",
     "timestamp",
+    "sitting_id",
+    "comment",
+    "marks",
 ]
 
 
@@ -407,6 +429,9 @@ class AttemptStore:
             "score": _nullable_float(_cell(row, "score")),
             "max_score": _nullable_float(_cell(row, "max_score")),
             "timestamp": datetime.datetime.fromisoformat(_cell(row, "timestamp")),
+            "sitting_id": _cell(row, "sitting_id"),
+            "comment": _cell(row, "comment"),
+            "marks": _json_list(_cell(row, "marks")),
         }
 
     @staticmethod
@@ -422,6 +447,89 @@ class AttemptStore:
             "score": record.score,
             "max_score": record.max_score,
             "timestamp": record.timestamp.isoformat(),
+            "sitting_id": record.sitting_id,
+            "comment": record.comment,
+            "marks": _list_cell([m.model_dump() for m in record.marks]),
+        }
+
+
+_SITTING_COLUMNS: list[str] = [
+    "sitting_id",
+    "kind",
+    "source",
+    "title",
+    "done_at",
+    "score_raw",
+    "score_total",
+    "missing",
+    "answer_path",
+]
+
+
+class SittingStore:
+    """Every scored sitting — ``sittings.csv``, one row per ``sitting_id``."""
+
+    def __init__(self, csv_path: Path = app_settings.sittings_csv) -> None:
+        self._path = csv_path
+        if not self._path.exists():
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            _write_rows(self._path, _SITTING_COLUMNS, [])
+
+    def load_all(self) -> list[Sitting]:
+        return _load_validated(self._path, Sitting, self._row_to_dict)
+
+    def save_all(self, records: Sequence[Sitting]) -> None:
+        _write_rows(
+            self._path, _SITTING_COLUMNS, [self._record_to_row(r) for r in records]
+        )
+
+    def get(self, sitting_id: str) -> Sitting | None:
+        return next((s for s in self.load_all() if s.sitting_id == sitting_id), None)
+
+    def put(self, sitting: Sitting) -> None:
+        """Replace the sitting with the same id, or append it."""
+        records = self.load_all()
+        for i, r in enumerate(records):
+            if r.sitting_id == sitting.sitting_id:
+                records[i] = sitting
+                break
+        else:
+            records.append(sitting)
+        self.save_all(records)
+
+    def delete(self, sitting_id: str) -> None:
+        records = self.load_all()
+        kept = [r for r in records if r.sitting_id != sitting_id]
+        if len(kept) == len(records):
+            raise KeyError(f"sitting_id '{sitting_id}' not found in store")
+        self.save_all(kept)
+
+    @staticmethod
+    def _row_to_dict(row: Mapping[str, str | None]) -> dict[str, object]:
+        return {
+            "sitting_id": _cell(row, "sitting_id"),
+            "kind": _cell(row, "kind"),
+            "source": _cell(row, "source"),
+            "title": _cell(row, "title"),
+            "done_at": datetime.datetime.fromisoformat(_cell(row, "done_at")),
+            "score_raw": _nullable_float(_cell(row, "score_raw")),
+            "score_total": _nullable_float(_cell(row, "score_total")),
+            "missing": _json_list(_cell(row, "missing")),
+            "answer_path": _cell(row, "answer_path"),
+        }
+
+    @staticmethod
+    def _record_to_row(record: Sitting) -> dict[str, Any]:
+        return {
+            "sitting_id": record.sitting_id,
+            "kind": record.kind,
+            "source": record.source,
+            "title": record.title,
+            "done_at": record.done_at.isoformat(),
+            "score_raw": record.score_raw,
+            "score_total": record.score_total,
+            "missing": _list_cell(record.missing),
+            "answer_path": record.answer_path,
         }
 
 

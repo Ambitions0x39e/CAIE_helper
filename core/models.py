@@ -4,7 +4,14 @@ import datetime
 from enum import StrEnum
 from typing import Literal, Self, get_args
 
-from pydantic import BaseModel, computed_field, field_validator, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    Field,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
 
 class PaperType(StrEnum):
@@ -20,6 +27,14 @@ type ErrorType = Literal["concept", "method", "slip", "misread", "wording", "bla
 ERROR_TYPES: frozenset[str] = frozenset(get_args(ErrorType.__value__))
 
 
+class MarkDetail(BaseModel):
+    """One marking point of a question: awarded or not, and why."""
+
+    code: str
+    awarded: bool
+    reason: str
+
+
 class _GradedQuestion(BaseModel):
     """One question of one grading run: what it was worth and what it got."""
 
@@ -32,6 +47,8 @@ class _GradedQuestion(BaseModel):
     score: float
     max_score: float
     timestamp: datetime.datetime
+    #: The ``Sitting`` this row belongs to; "" when that is unknown.
+    sitting_id: str = ""
 
     @field_validator("paper_id", "question_id")
     @classmethod
@@ -85,6 +102,50 @@ class AttemptRecord(_GradedQuestion):
     error_type: ErrorType | None = None
     model_topic_id: str | None = None
     model_error_type: ErrorType | None = None
+    comment: str = ""
+    marks: list[MarkDetail] = []
+
+
+class Sitting(BaseModel):
+    """One scored attempt at a paper or an export — a row of ``sittings.csv``.
+
+    There is no in-progress state: a row is a score.
+    """
+
+    model_config = {"strict": True}
+
+    sitting_id: str
+    kind: Literal["paper", "practice", "mistakes"]
+    #: The paper_id for ``kind="paper"``, otherwise the export_id.
+    source: str
+    title: str
+    #: Timezone-aware, so sittings always sort against each other.
+    done_at: AwareDatetime
+    score_raw: float = Field(ge=0)
+    score_total: float = Field(gt=0)
+    #: Questions that were not graded, ``"9702_s25_qp_21:Q3a"``.
+    missing: list[str] = []
+    #: The PDF handed in for grading, where it lies; it is not copied.
+    answer_path: str = ""
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def percentage(self) -> float:
+        return round(self.score_raw / self.score_total * 100, 2)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def partial(self) -> bool:
+        return bool(self.missing)
+
+    @model_validator(mode="after")
+    def raw_must_not_exceed_total(self) -> Self:
+        if self.score_raw > self.score_total:
+            raise ValueError(
+                f"score_raw ({self.score_raw}) cannot exceed "
+                f"score_total ({self.score_total})"
+            )
+        return self
 
 
 class PaperRecord(BaseModel):

@@ -161,6 +161,11 @@ class AppSettings(BaseSettings):
         return self.base_dir / "attempts.csv"
 
     @property
+    def sittings_csv(self) -> Path:
+        """One row per scored sitting — see ``SittingStore``."""
+        return self.base_dir / "sittings.csv"
+
+    @property
     def syllabus_dir(self) -> Path:
         """Parsed syllabus topic lists, one JSON per subject id.
 

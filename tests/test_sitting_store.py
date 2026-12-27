@@ -1,0 +1,91 @@
+from __future__ import annotations
+
+import datetime
+
+import pytest
+from pydantic import ValidationError
+
+from core.models import AttemptRecord, MarkDetail, Sitting
+from core.settings import app_settings
+from core.storage import AttemptStore, MistakeStore, SittingStore
+
+NOW = datetime.datetime(2026, 10, 1, 9, 0, tzinfo=datetime.UTC)
+
+
+def _sitting(**over) -> Sitting:
+    return Sitting(**{
+        "sitting_id": "a1", "kind": "paper", "source": "9702_s25_qp_21",
+        "title": "9702_s25_qp_21", "score_raw": 45.0, "score_total": 60.0,
+        "done_at": NOW, **over,
+    })
+
+
+def test_the_suite_never_reaches_the_real_data():
+    assert "cie_tests_" in str(app_settings.base_dir)
+
+
+def test_a_sitting_round_trips(tmp_path):
+    store = SittingStore(tmp_path / "sittings.csv")
+    s = _sitting(missing=["9702_s25_qp_21:Q3a"], answer_path="D:/答卷/a.pdf")
+    store.put(s)
+    assert store.load_all() == [s]
+    assert store.get("a1").partial is True
+    assert store.get("a1").percentage == 75.0
+    assert b"\r\n\r\n" not in (tmp_path / "sittings.csv").read_bytes()
+
+
+def test_putting_the_same_id_replaces_it(tmp_path):
+    store = SittingStore(tmp_path / "sittings.csv")
+    store.put(_sitting())
+    store.put(_sitting(score_raw=50.0))
+    assert [s.score_raw for s in store.load_all()] == [50.0]
+
+
+def test_delete_removes_one_and_refuses_an_unknown_id(tmp_path):
+    store = SittingStore(tmp_path / "sittings.csv")
+    store.put(_sitting())
+    store.put(_sitting(sitting_id="b2"))
+    store.delete("a1")
+    assert [s.sitting_id for s in store.load_all()] == ["b2"]
+    assert store.get("a1") is None
+    with pytest.raises(KeyError):
+        store.delete("a1")
+
+
+@pytest.mark.parametrize("over", [
+    {"score_raw": 61.0}, {"score_total": 0.0}, {"score_raw": -1.0},
+    {"done_at": datetime.datetime(2026, 10, 1)},          # 没有时区
+])
+def test_an_impossible_sitting_is_refused(over):
+    with pytest.raises(ValidationError):
+        _sitting(**over)
+
+
+def test_an_attempt_keeps_its_marking_points(tmp_path):
+    store = AttemptStore(tmp_path / "attempts.csv")
+    a = AttemptRecord(
+        paper_id="p", question_id="Q1", score=1.0, max_score=2.0,
+        timestamp=NOW, sitting_id="a1", comment="漏单位",
+        marks=[MarkDetail(code="M1", awarded=True, reason="方法对")],
+    )
+    store.append_many([a])
+    assert store.load_all() == [a]
+
+
+def test_rows_written_before_the_column_existed_still_load(tmp_path):
+    """2.6 的表头，没有 sitting_id / comment / marks。"""
+    a = tmp_path / "attempts.csv"
+    a.write_bytes(
+        b"paper_id,question_id,topic_id,topic_name,error_type,model_topic_id,"
+        b"model_error_type,score,max_score,timestamp\r\n"
+        b"p,Q1,,,,,,1.0,2.0,2026-10-01T09:00:00+00:00\r\n"
+    )
+    m = tmp_path / "mistakes.csv"
+    m.write_bytes(
+        b"paper_id,question_id,topic_id,topic_name,score,max_score,comment,"
+        b"timestamp\r\n"
+        b"p,Q1,,,1.0,2.0,c,2026-10-01T09:00:00+00:00\r\n"
+    )
+    attempt = AttemptStore(a).load_all()[0]
+    assert (attempt.sitting_id, attempt.comment, attempt.marks) == ("", "", [])
+    assert MistakeStore(m).load_all()[0].sitting_id == ""
