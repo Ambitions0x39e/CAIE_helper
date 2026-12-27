@@ -67,7 +67,7 @@ class ScoreEntry(BaseModel):
 class QuestionEdit(BaseModel):
     """A change to one graded question; only the fields passed are applied."""
 
-    model_config = {"strict": True}
+    model_config = {"strict": True, "extra": "forbid"}
 
     score: float | None = Field(default=None, allow_inf_nan=False)
     #: Passed as None, the question is untagged.

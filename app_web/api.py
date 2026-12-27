@@ -16,6 +16,7 @@ frontend only ever reads `success`.
 """
 from __future__ import annotations
 
+import base64
 import datetime
 import errno
 import logging
@@ -32,7 +33,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import webview
-from pydantic import TypeAdapter, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from app_web.jobs import main_window, push, running, start
 from core.config_store import ConfigStore
@@ -45,6 +46,7 @@ from core.models import (
     MistakeRecord,
     PaperRecord,
     PaperType,
+    Sitting,
 )
 from core.settings import GraderConfig, MailConfig, app_settings
 from core.storage import (
@@ -116,13 +118,17 @@ from modules.practice import PracticeRequest, build_practice, component_topics
 from modules.question_view import list_questions, question_images
 from modules.sittings import (
     Book,
+    QuestionEdit,
     ScoreEntry,
+    delete,
+    edit,
+    edit_question,
     on_day,
     record_run,
     record_total,
     tidy_paper_id,
 )
-from modules.tutor import read_notes, refresh_notes
+from modules.tutor import forget_questions, read_notes, refresh_notes
 from modules.updater import AppUpdater, current_app_version, format_progress
 
 _log = logging.getLogger("cie_helper.api")
@@ -216,6 +222,52 @@ def _invalid(exc: Exception) -> Payload:
 
 def _now() -> datetime.datetime:
     return datetime.datetime.now().astimezone()
+
+
+def _done_at(day: str) -> datetime.datetime | None:
+    """*day* (``YYYY-MM-DD``) at this time of day, or None when it is not one."""
+    try:
+        return on_day(datetime.date.fromisoformat(day), _now())
+    # A day the platform cannot place in local time — before 1970 on Windows,
+    # which a date field yields while the year is typed — is an OSError or
+    # OverflowError.
+    except (ValueError, TypeError, OSError, OverflowError):
+        return None
+
+
+def _bad_day(day: str) -> Payload:
+    return {"success": False, "error": f"日期不对：{day}"}
+
+
+def _unreadable(exc: Exception) -> Payload:
+    """``_invalid`` for a call that only reads."""
+    if isinstance(exc, KeyError):
+        return _invalid(exc)
+    return {"success": False, "error": describe(exc)}
+
+
+class _SittingChange(BaseModel):
+    """What the page may change on a sitting; absent or None is left alone."""
+
+    model_config = {"strict": True, "extra": "forbid"}
+
+    day: str | None = None
+    score_raw: float | None = None
+    score_total: float | None = None
+
+
+def _by_component(
+    questions: list[tuple[str, str]],
+) -> dict[tuple[str, str], list[tuple[str, str]]]:
+    """(paper, question) pairs under the (syllabus, component) whose tutor
+    note they belong to."""
+    grouped: dict[tuple[str, str], list[tuple[str, str]]] = {}
+    for paper_id, question in questions:
+        component = component_paper_number(paper_id)
+        if component is not None:
+            key = (subject_id_of(paper_id), component)
+            grouped.setdefault(key, []).append((paper_id, question))
+    return grouped
 
 
 def _save_to_chosen_file(
@@ -454,12 +506,9 @@ class Api:
     ) -> Payload:
         """Record a typed total for a paper, done on *day* (``YYYY-MM-DD``).
         The paper need not be in the library."""
-        try:
-            done_at = on_day(datetime.date.fromisoformat(day), _now())
-        # A day the platform cannot place in local time — before 1970 on
-        # Windows — is an OSError or OverflowError.
-        except (ValueError, TypeError, OSError, OverflowError):
-            return {"success": False, "error": f"日期不对：{day}"}
+        done_at = _done_at(day)
+        if done_at is None:
+            return _bad_day(day)
         with self._write_lock:
             try:
                 entry = ScoreEntry(
@@ -471,6 +520,161 @@ class Api:
             except _REFUSED as exc:
                 return _invalid(exc)
         return {"success": True, "sitting_id": sitting.sitting_id}
+
+    def _sitting(self, sitting_id: str) -> Sitting:
+        sitting = self._sittings.get(sitting_id)
+        if sitting is None:
+            raise KeyError(sitting_id)
+        return sitting
+
+    def _sitting_topics(
+        self, sitting: Sitting, paper_ids: list[str],
+    ) -> dict[str, dict[str, str] | None]:
+        """The topic list each paper of *sitting* was graded under: an export's
+        own snapshot, else the syllabus's."""
+        frozen = {}
+        if sitting.kind != "paper":
+            # A deleted or unreadable record leaves the syllabus to go by.
+            with suppress(OSError, ValueError, KeyError):
+                frozen = self._exports.read(sitting.source).papers
+        return {
+            pid: frozen[pid].topics if pid in frozen else self.topics_for(pid)
+            for pid in paper_ids
+        }
+
+    def sitting(self, sitting_id: str) -> Payload:
+        """One sitting with its graded questions, and what can be opened from
+        it. A question with a mistake row and no attempt is read-only: there is
+        nothing to total it into."""
+        try:
+            sitting = self._sitting(sitting_id)
+            attempts = [
+                r for r in self._attempts.load_all() if r.sitting_id == sitting_id
+            ]
+            mistakes = {
+                (m.paper_id, m.question_id): m
+                for m in self._mistakes.load_all() if m.sitting_id == sitting_id
+            }
+            library = {r.paper_id: r for r in self._store.load_all()}
+        except (OSError, ValueError, KeyError) as exc:
+            return _unreadable(exc)
+
+        def row(
+            r: AttemptRecord | MistakeRecord, comment: str, editable: bool,
+        ) -> Payload:
+            attempt = r if isinstance(r, AttemptRecord) else None
+            return {
+                **r.model_dump(mode="json", include={
+                    "paper_id", "question_id", "topic_id", "topic_name",
+                    "score", "max_score",
+                }),
+                "error_type": attempt.error_type if attempt else None,
+                "comment": comment,
+                "marks": [m.model_dump() for m in attempt.marks] if attempt else [],
+                "editable": editable,
+            }
+
+        questions = []
+        for a in attempts:
+            lost = mistakes.pop((a.paper_id, a.question_id), None)
+            comment = a.comment or (lost.comment if lost else "")
+            questions.append(row(a, comment, True))
+        questions += [row(m, m.comment, False) for m in mistakes.values()]
+
+        paper_ids = list(dict.fromkeys([
+            *([sitting.source] if sitting.kind == "paper" else []),
+            *(q["paper_id"] for q in questions),
+            *(key.partition(":")[0] for key in sitting.missing),
+        ]))
+        papers = {}
+        for pid in paper_ids:
+            record = library.get(pid)
+            if record is None:
+                continue
+            paths = {"qp": record.qp_path, "ms": record.ms_path}
+            kinds = [k for k, p in paths.items() if p and Path(p).is_file()]
+            if kinds:
+                papers[pid] = kinds
+        return {
+            "success": True,
+            "sitting": sitting.model_dump(mode="json"),
+            "questions": questions,
+            "topics": self._sitting_topics(sitting, paper_ids),
+            "papers": papers,
+            "has_answer": Path(sitting.answer_path).is_file(),
+        }
+
+    def answer_pdf(self, sitting_id: str) -> Payload:
+        """The PDF handed in for a sitting, base64. By id, so the page can only
+        ever read a file a sitting already points at."""
+        try:
+            path = Path(self._sitting(sitting_id).answer_path)
+            if not path.is_file():
+                return {"success": False, "error": "找不到答卷文件"}
+            data = path.read_bytes()
+        except (OSError, ValueError, KeyError) as exc:
+            return _unreadable(exc)
+        return {"success": True, "data": base64.b64encode(data).decode()}
+
+    def edit_sitting(self, sitting_id: str, change: dict[str, Any]) -> Payload:
+        """Move a sitting to another day, or retype an ungraded one's total."""
+        try:
+            wanted = _SittingChange.model_validate(change)
+        except ValidationError as exc:
+            return _invalid(exc)
+        day = None
+        if wanted.day is not None:
+            done_at = _done_at(wanted.day)
+            if done_at is None:
+                return _bad_day(wanted.day)
+            day = done_at.date()
+        with self._write_lock:
+            try:
+                edit(
+                    self._book(), sitting_id, day=day,
+                    score_raw=wanted.score_raw, score_total=wanted.score_total,
+                )
+            except _REFUSED as exc:
+                return _invalid(exc)
+        return {"success": True}
+
+    def edit_question(
+        self,
+        sitting_id: str,
+        paper_id: str,
+        question_id: str,
+        change: dict[str, Any],
+    ) -> Payload:
+        """Correct one graded question's score, topic or error type."""
+        try:
+            wanted = QuestionEdit.model_validate(change)
+        except ValidationError as exc:
+            return _invalid(exc)
+        with self._write_lock:
+            try:
+                topics = self._sitting_topics(self._sitting(sitting_id), [paper_id])
+                edit_question(
+                    self._book(), sitting_id, paper_id, question_id, wanted,
+                    topics[paper_id],
+                )
+            except _REFUSED as exc:
+                return _invalid(exc)
+        return {"success": True}
+
+    def delete_sitting(self, sitting_id: str) -> Payload:
+        """Delete a sitting with its rows, and take its questions out of the
+        tutor notes. The answer PDF stays."""
+        with self._write_lock:
+            try:
+                gone = delete(self._book(), sitting_id)
+            except _REFUSED as exc:
+                return _invalid(exc)
+        try:
+            self._forget_in_notes(gone)
+        except Exception:
+            # The sitting is gone; a note is only advice drawn from it.
+            _log.exception("tutor notes still name a deleted sitting")
+        return {"success": True}
 
     # -- manage: mistakes ----------------------------------------------------
 
@@ -1301,12 +1505,7 @@ class Api:
         config = GraderConfig.try_load()
         if config is None:
             return
-        by_component: dict[tuple[str, str], list[tuple[str, str]]] = {}
-        for paper_id, question in questions:
-            component = component_paper_number(paper_id)
-            if component is not None:
-                key = (subject_id_of(paper_id), component)
-                by_component.setdefault(key, []).append((paper_id, question))
+        by_component = _by_component(questions)
         if not by_component:
             return
         records = self._attempts.load_all()
@@ -1330,6 +1529,16 @@ class Api:
                     )
 
         threading.Thread(target=work, name="tutor-notes", daemon=True).start()
+
+    def _forget_in_notes(self, questions: list[tuple[str, str]]) -> None:
+        with _notes_lock:
+            # Read under the lock, so a rewrite that just ran is accounted for.
+            records = self._attempts.load_all()
+            for (subject_id, component), gone in _by_component(questions).items():
+                forget_questions(
+                    records, subject_id=subject_id, component=component,
+                    questions=gone,
+                )
 
     def tutor_notes(self, subject_id: str, component: str) -> str | None:
         """The tutor's note on one syllabus's Paper *component*, if written."""

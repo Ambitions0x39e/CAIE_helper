@@ -8,6 +8,8 @@
  * Python side into `json-schema-to-typescript`) rather than keep proof-reading.
  */
 
+import type { ErrorType, MarkDetail } from '../tabs/mark/types'
+
 // -- core.config_store -------------------------------------------------------
 
 /** `PaperType` — which grading path a paper takes, when it is known up front. */
@@ -65,6 +67,48 @@ export interface MistakeRecord {
   max_score: number
   comment: string
   timestamp: string
+}
+
+/** One graded question of `sitting()`. */
+export interface SittingQuestion {
+  paper_id: string
+  question_id: string
+  topic_id: string | null
+  topic_name: string | null
+  error_type: ErrorType | null
+  score: number
+  max_score: number
+  comment: string
+  marks: MarkDetail[]
+  /** False for a question known only from its mistake row. */
+  editable: boolean
+}
+
+/** `sitting` — one sitting, its questions and what can be opened from it. */
+export interface SittingDetail {
+  sitting: Sitting
+  questions: SittingQuestion[]
+  /** Keyed by paper_id; null when the paper has no topic list. */
+  topics: Record<string, Record<string, string> | null>
+  /** The files on disk for each paper the library has. */
+  papers: Record<string, PdfKind[]>
+  has_answer: boolean
+}
+
+/** What `edit_sitting` changes; a field left out is left alone. */
+export interface SittingChange {
+  /** `YYYY-MM-DD`. */
+  day?: string
+  score_raw?: number
+  score_total?: number
+}
+
+/** What `edit_question` changes; a field left out is left alone, and a null
+ * `topic_id` or `error_type` clears it. */
+export interface QuestionChange {
+  score?: number
+  topic_id?: string | null
+  error_type?: ErrorType | null
 }
 
 // -- modules.downloader ------------------------------------------------------

@@ -26,7 +26,15 @@ from pydantic import ValidationError
 
 from app_web import main as host
 from app_web.api import Api, _Analysis, _invalid, _Run
-from core.models import ExportedQuestion, ExportManifest, MistakeRecord, PaperType
+from core.models import (
+    ExportedPaper,
+    ExportedQuestion,
+    ExportManifest,
+    MarkDetail,
+    MistakeRecord,
+    PaperType,
+    Sitting,
+)
 from core.storage import (
     AttemptStore,
     CSVStore,
@@ -1447,3 +1455,202 @@ def test_blank_mail_password_keeps_the_stored_one(api: Api, env_file: Path) -> N
     text = env_file.read_text()
     assert "SENDER_APP_PASSWORD=pw" in text
     assert "GOODNOTES_EMAIL=new@x.com" in text
+
+
+# -- one sitting -------------------------------------------------------------
+
+
+_EXPORT = "20260101-000000-practice"
+
+
+def _graded_sitting(api: Api) -> str:
+    _graded_run(api)
+    return api.confirm_results(_PAPER)["sitting_id"]
+
+
+def _three_tables(api: Api) -> list[object]:
+    return [
+        api._sittings.load_all(), api._attempts.load_all(), api._mistakes.load_all(),
+    ]
+
+
+def _put_sitting(api: Api, **fields: object) -> None:
+    api._sittings.put(Sitting.model_validate({
+        "sitting_id": "s1", "kind": "paper", "source": _PAPER, "title": _PAPER,
+        "done_at": datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC),
+        "score_raw": 30.0, "score_total": 60.0, **fields,
+    }))
+
+
+def _mistake(question_id: str, comment: str) -> MistakeRecord:
+    return MistakeRecord(
+        paper_id=_PAPER, question_id=question_id, topic_id="7",
+        topic_name="Equilibria", score=1.0, max_score=4.0, comment=comment,
+        timestamp=datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC),
+        sitting_id="s1",
+    )
+
+
+def test_a_sitting_lists_its_questions_with_reasons(api: Api, stored_paper) -> None:
+    _graded_run(api)
+    api._run.results[1] = api._run.results[1].model_copy(update={  # type: ignore[union-attr]
+        "marks": [MarkDetail(code="M1", awarded=False, reason="no working")],
+        "comment": "show it",
+    })
+    sid = api.confirm_results(stored_paper.paper_id)["sitting_id"]
+
+    out = api.sitting(sid)
+
+    assert out["success"] is True
+    assert out["sitting"]["sitting_id"] == sid
+    listed = [(q["question_id"], q["score"], q["editable"]) for q in out["questions"]]
+    assert listed == [("1", 0, True), ("2", 1, True), ("3", 2, True)]
+    second = out["questions"][1]
+    assert second["marks"] == [
+        {"code": "M1", "awarded": False, "reason": "no working"},
+    ]
+    assert (second["comment"], second["error_type"]) == ("show it", "concept")
+    pid = stored_paper.paper_id
+    assert out["topics"] == {pid: {"7": "Equilibria", "8": "Kinetics"}}
+    assert out["papers"] == {pid: ["qp", "ms"]}
+    assert out["has_answer"] is False
+    json.dumps(out)
+
+
+def test_a_migrated_sitting_shows_its_mistakes_read_only(api: Api) -> None:
+    _put_sitting(api)
+    api._mistakes.save_all([_mistake("Q2", "sign")])
+    api.topics_for = lambda _: None  # type: ignore[method-assign]
+
+    out = api.sitting("s1")
+
+    assert out["questions"] == [{
+        "paper_id": _PAPER, "question_id": "Q2", "topic_id": "7",
+        "topic_name": "Equilibria", "error_type": None, "score": 1.0,
+        "max_score": 4.0, "comment": "sign", "marks": [], "editable": False,
+    }]
+    assert (out["topics"], out["papers"]) == ({_PAPER: None}, {})
+
+
+def test_a_comment_missing_from_the_attempt_comes_from_the_mistake(api: Api) -> None:
+    sid = _graded_sitting(api)
+    api._mistakes.save_all([
+        m.model_copy(update={"comment": "from the mistake"})
+        for m in api._mistakes.load_all()
+    ])
+
+    out = api.sitting(sid)
+
+    assert [(q["question_id"], q["comment"]) for q in out["questions"]] == [
+        ("1", "from the mistake"), ("2", "from the mistake"), ("3", ""),
+    ]
+
+
+def test_the_answer_paper_is_offered_only_while_it_exists(api: Api, tmp_path) -> None:
+    answers = tmp_path / "answers.pdf"
+    answers.write_bytes(b"%PDF-answers")
+    _put_sitting(api, answer_path=str(answers))
+    api.topics_for = lambda _: None  # type: ignore[method-assign]
+
+    assert api.sitting("s1")["has_answer"] is True
+    assert base64.b64decode(api.answer_pdf("s1")["data"]) == b"%PDF-answers"
+
+    answers.unlink()
+
+    assert api.sitting("s1")["has_answer"] is False
+    assert api.answer_pdf("s1")["success"] is False
+
+
+def test_a_sitting_is_moved_and_retotalled(api: Api) -> None:
+    _put_sitting(api)
+
+    out = api.edit_sitting("s1", {"day": "2026-03-04", "score_raw": 45})
+
+    assert out == {"success": True}
+    (sitting,) = api._sittings.load_all()
+    assert (sitting.done_at.date(), sitting.score_raw, sitting.score_total) == (
+        datetime.date(2026, 3, 4), 45, 60,
+    )
+
+
+def test_a_question_is_regraded_and_untagged(api: Api) -> None:
+    sid = _graded_sitting(api)
+
+    out = api.edit_question(
+        sid, _PAPER, "1", {"score": 2, "topic_id": None, "error_type": None},
+    )
+
+    assert out == {"success": True}
+    first = api._attempts.load_all()[0]
+    assert (first.score, first.topic_id, first.error_type) == (2, None, None)
+    assert [m.question_id for m in api._mistakes.load_all()] == ["2"]
+    assert api._sittings.load_all()[0].score_raw == 5
+
+
+def test_edits_that_cannot_stand_are_results(api: Api) -> None:
+    sid = _graded_sitting(api)
+    before = _three_tables(api)
+
+    refused = [
+        api.edit_question(sid, _PAPER, "1", {"score": 3}),
+        api.edit_question(sid, _PAPER, "1", {"score": "1"}),
+        api.edit_question(sid, _PAPER, "1", {"error_type": "nonsense"}),
+        api.edit_question(sid, _PAPER, "1", {"points": 1}),
+        api.edit_question(sid, _PAPER, "9", {"score": 1}),
+        api.edit_question(sid, _PAPER, "1", None),  # type: ignore[arg-type]
+        api.edit_sitting(sid, {"day": "2026-13-01"}),
+        api.edit_sitting(sid, {"day": "0002-01-01"}),
+        api.edit_sitting(sid, {"day": 3}),
+        api.edit_sitting(sid, {"score_raw": 1}),
+        api.edit_sitting(sid, {"title": "x"}),
+        api.edit_sitting("gone", {"day": "2026-01-01"}),
+        api.edit_question("gone", _PAPER, "1", {"score": 1}),
+        api.delete_sitting("gone"),
+        api.sitting("gone"),
+        api.answer_pdf("gone"),
+    ]
+
+    for out in refused:
+        assert out["success"] is False and out["error"], out
+    assert _three_tables(api) == before
+
+
+def test_deleting_the_only_graded_sitting_reopens_the_export(
+    api: Api, monkeypatch,
+) -> None:
+    api._exports.write(
+        ExportManifest(
+            export_id=_EXPORT, kind="practice", title="t",
+            created_at=datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC),
+            questions=[ExportedQuestion(paper_id=_PAPER, question_id="Q1", pages=[1])],
+            papers={_PAPER: ExportedPaper(topics={"7": "Frozen"})},
+        ),
+        b"%PDF",
+    )
+    _put_sitting(api, kind="practice", source=_EXPORT, title="t")
+    api._mistakes.save_all([_mistake("Q2", "sign")])
+    assert api.sitting("s1")["topics"] == {_PAPER: {"7": "Frozen"}}
+    forgotten: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        "app_web.api.forget_questions",
+        lambda records, **kw: forgotten.append({"records": records, **kw}),
+    )
+
+    assert api.delete_sitting("s1") == {"success": True}
+
+    assert api.export_answers(_EXPORT) == {"success": False, "error": "批改后才有答案"}
+    assert forgotten == [{
+        "records": [], "subject_id": "9701", "component": "2",
+        "questions": [(_PAPER, "Q2")],
+    }]
+    assert _three_tables(api) == [[], [], []]
+
+
+def test_a_note_that_cannot_be_forgotten_does_not_fail_the_delete(
+    api: Api, monkeypatch,
+) -> None:
+    sid = _graded_sitting(api)
+    monkeypatch.setattr("app_web.api.forget_questions", _locked)
+
+    assert api.delete_sitting(sid) == {"success": True}
+    assert api.sittings() == []

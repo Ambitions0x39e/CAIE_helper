@@ -21,11 +21,14 @@ import type {
   PdfKind,
   QueryResult,
   QuerySeason,
+  QuestionChange,
   DownloadSource,
   ExportRecord,
   SaveResult,
   SimpleResult,
   Sitting,
+  SittingChange,
+  SittingDetail,
   SyllabusConfig,
   Trend,
 } from './types'
@@ -52,6 +55,14 @@ export interface PyApi {
   record_score(
     paper_id: string, score_raw: number, score_total: number, day: string,
   ): Promise<SimpleResult & { sitting_id?: string }>
+  sitting(sitting_id: string): Promise<SimpleResult & SittingDetail>
+  /** The PDF handed in for a sitting, base64. */
+  answer_pdf(sitting_id: string): Promise<SimpleResult & { data: string }>
+  edit_sitting(sitting_id: string, change: SittingChange): Promise<SimpleResult>
+  edit_question(
+    sitting_id: string, paper_id: string, question_id: string, change: QuestionChange,
+  ): Promise<SimpleResult>
+  delete_sitting(sitting_id: string): Promise<SimpleResult>
   delete_paper(paper_id: string, delete_local_files?: boolean): Promise<SimpleResult>
   paper_pdf(
     paper_id: string, kind: PdfKind,
