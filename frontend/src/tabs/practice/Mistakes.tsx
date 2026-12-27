@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../lib/bridge'
 import type { Intent } from '../../lib/commands'
+import { UNCLASSIFIED, topicKey } from '../../lib/mistakes'
 import { mainQuestion } from '../../lib/papers'
 import type { MistakeRecord } from '../../lib/types'
 import { notify } from '../../ui/Toast'
@@ -17,23 +18,10 @@ const VIEWS = [
 ] as const
 type ViewId = (typeof VIEWS)[number]['id']
 
-/** Matches `modules.marking.mistakes._KEY_SEP`. */
-const KEY_SEP = ' · '
-const UNCLASSIFIED = '未分类'
-
 /** Stands in for "no topic" in the picker. A dropdown option cannot carry an
  * empty value — that is the value a listbox uses to mean *nothing is chosen*,
  * which is a different thing from having chosen 未分类. */
 const NONE = '__none__'
-
-function subjectIdOf(paperId: string): string {
-  return paperId.includes('_') ? paperId.split('_')[0] : paperId
-}
-
-/** The filter key one record belongs to: `9701 · Equilibria`. */
-function topicKey(r: MistakeRecord): string {
-  return `${subjectIdOf(r.paper_id)}${KEY_SEP}${r.topic_name || UNCLASSIFIED}`
-}
 
 /** Re-file one mistake under a different topic.
  *
