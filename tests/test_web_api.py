@@ -748,6 +748,75 @@ def test_another_papers_sitting_is_not_written_into(
     assert len(after) == 2 and after[other] == before
 
 
+def _tables(tmp_path: Path) -> list[bytes]:
+    return [
+        (tmp_path / f"{name}.csv").read_bytes()
+        for name in ("sittings", "attempts", "mistakes")
+    ]
+
+
+def test_typing_another_papers_id_leaves_the_requested_sitting_alone(
+    api: Api, model: _Model, tmp_path,
+) -> None:
+    api.start_grading(["Q1", "Q3"])
+    s = api.confirm_results(_PAPER, overrides={f"{_PAPER}:Q1": 0})["sitting_id"]
+    before = _tables(tmp_path)
+
+    api.start_grading(["Q2"], sitting_id=s)
+    out = api.confirm_results("9701_w25_qp_22", overrides={f"{_PAPER}:Q2": 0})
+
+    assert out["success"] is True and out["sitting_id"] != s
+    after = _tables(tmp_path)
+    # The new sitting's rows follow what was there, and nothing else changed.
+    assert all(
+        a.startswith(b) and len(a) > len(b)
+        for a, b in zip(after, before, strict=True)
+    )
+    assert {x["sitting_id"]: x["source"] for x in api.sittings()} == {
+        s: _PAPER, out["sitting_id"]: "9701_w25_qp_22",
+    }
+
+
+def test_the_confirmed_id_finds_the_sitting_the_mark_scheme_id_does_not(
+    api: Api, model: _Model,
+) -> None:
+    """Recorded under a corrected id, the sitting is known by that one; the
+    next confirm may correct it again, and moves it."""
+    api.start_grading(["Q1"])
+    s = api.confirm_results("9701_s25_qp_23")["sitting_id"]
+
+    api.start_grading(["Q2"], sitting_id=s)
+    assert api.confirm_results(" 9701_S25_QP_23 ")["sitting_id"] == s
+    [sitting] = api.sittings()
+    assert sitting["missing"] == [f"9701_s25_qp_23:{q}" for q in _SIX[2:]]
+
+    assert api.confirm_results("9701_s25_qp_21")["sitting_id"] == s
+    [sitting] = api.sittings()
+    assert sitting["source"] == "9701_s25_qp_21"
+    assert [
+        (a.paper_id, a.question_id, a.sitting_id) for a in api._attempts.load_all()
+    ] == [("9701_s25_qp_21", q, s) for q in ("Q1", "Q2")]
+
+
+def test_a_save_cut_short_in_the_requested_sitting_is_finished_there(
+    api: Api, model: _Model, monkeypatch,
+) -> None:
+    """Its total is written by then, so the run has recorded into it: an id
+    corrected before the next click must not leave it without its rows."""
+    api.start_grading(["Q1"])
+    s = api.confirm_results(_PAPER)["sitting_id"]
+    api.start_grading(["Q2"], sitting_id=s)
+    with monkeypatch.context() as patched:
+        patched.setattr(api._attempts, "save_all", _locked)
+        assert api.confirm_results(_PAPER)["success"] is False
+
+    assert api.confirm_results("9701_s25_qp_23")["sitting_id"] == s
+
+    [sitting] = api.sittings()
+    assert (sitting["source"], sitting["score_total"]) == ("9701_s25_qp_23", 2)
+    assert len(api._attempts.load_all()) == 2
+
+
 def test_a_sitting_deleted_before_the_confirm_is_a_new_one(
     api: Api, model: _Model,
 ) -> None:
@@ -890,6 +959,18 @@ def test_an_mcq_score_does_not_go_into_another_papers_sitting(mcq: Api) -> None:
 
     after = {s["sitting_id"]: s for s in mcq.sittings()}
     assert len(after) == 2 and after[other] == before
+
+
+def test_an_mcq_sitting_is_picked_by_the_confirmed_id(mcq: Api) -> None:
+    """The mark scheme says 11; the sitting was recorded as 13."""
+    s = mcq.record_score("9702_s25_qp_13", 0, 2, "2026-10-01")["sitting_id"]
+    mcq.start_mcq_detection("ticked.pdf")
+
+    assert mcq.confirm_mcq(" 9702_S25_QP_13 ", None, s)["sitting_id"] == s
+    assert mcq.confirm_mcq("9702_s25_qp_12", None, s)["sitting_id"] == s
+
+    [sitting] = mcq.sittings()
+    assert (sitting["source"], sitting["score_raw"]) == ("9702_s25_qp_12", 1)
 
 
 def test_the_last_papers_ticks_do_not_score_this_one(mcq: Api) -> None:

@@ -189,8 +189,10 @@ class _Run:
     #: Every (paper, question) there is to grade, in question order.
     expected: list[tuple[str, str]]
     results: list[QuestionResult] = field(default_factory=list)
-    #: The sitting it is recorded into: the one it was started from, or the
-    #: one its first confirm made. None until there is one.
+    #: The sitting it was started from. Its first confirm goes there only if it
+    #: turns out to be of the same paper or export.
+    requested: str | None = None
+    #: The sitting it was recorded in; recording it again goes there too.
     sitting_id: str | None = None
 
 
@@ -854,7 +856,8 @@ class Api:
         self, question_ids: list[str], sitting_id: str | None = None,
     ) -> Payload:
         """Grade the listed questions, pushing each result as it lands.
-        Confirming them writes into *sitting_id*, if that is this paper's."""
+        Confirming them writes into *sitting_id*, if that is a sitting of the
+        paper they are confirmed as."""
         a = self._analysis
         if a is None:
             return {"success": False, "error": "还没有解析结果"}
@@ -903,10 +906,10 @@ class Api:
             topics_of=topics_of,
             title="",
             expected=[(a.paper_id, q) for q in a.config.questions],
+            requested=sitting_id,
         )
 
         def work() -> None:
-            run.sitting_id = self._sitting_of(a.paper_id, sitting_id)
             self._announce(run)
             self._grade(config, run, sheet)
 
@@ -979,7 +982,7 @@ class Api:
                     for pid, paper in manifest.papers.items()
                     for q in (paper.ms or {})
                 ],
-                sitting_id=self._sitting_of(export_id, sitting_id),
+                requested=sitting_id,
             )
             self._announce(run, topics, skipped)
             self._grade(config, run, handback.sheet)
@@ -1161,8 +1164,9 @@ class Api:
         error_overrides: dict[str, str | None] | None = None,
     ) -> Payload:
         """Record the last grading run as a sitting: its score, every question
-        as an attempt, and the lost marks as mistakes. The same run confirmed
-        again corrects the sitting it made.
+        as an attempt, and the lost marks as mistakes. A run started from a
+        sitting of the same paper or export goes into that one; the same run
+        confirmed again corrects the sitting it was recorded in.
 
         The three override maps are keyed ``"<paper_id>:<question>"`` by the
         paper each question was graded under: a score, or the topic id / error
@@ -1189,6 +1193,10 @@ class Api:
         with self._write_lock:
             now = _now()
             try:
+                on_file = self._sittings.load_all()
+            except _REFUSED as exc:
+                return _invalid(exc)
+            try:
                 whole = tidy_paper_id(paper_id) if run.sheet.kind == "paper" else None
                 attempts, mistakes, score, max_score = self._marked_rows(
                     run, whole, typed, topic_picks, error_picks, now,
@@ -1204,18 +1212,19 @@ class Api:
                     expected=[(whole or pid, q) for pid, q in run.expected],
                     answer_path=run.sheet.pdf_path,
                     now=now,
-                    sitting_id=run.sitting_id,
+                    sitting_id=run.sitting_id
+                    or self._sitting_of(source, run.requested),
                 )
             except _REFUSED as exc:
                 # The sitting is written before its rows, so one whose rows
-                # turned out to be locked is on file already. The next click
-                # has to finish it, not add another.
+                # turned out to be locked is on file already, added or
+                # changed. The next click has to finish it, not add another.
                 if isinstance(exc, OSError):
                     with suppress(OSError, ValueError):
                         run.sitting_id = next(
                             (
                                 s.sitting_id for s in self._sittings.load_all()
-                                if s.done_at == now
+                                if s not in on_file
                             ),
                             run.sitting_id,
                         )
