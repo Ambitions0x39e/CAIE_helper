@@ -8,7 +8,7 @@ import { Select } from '../../ui/Select'
 import { StepButton } from '../../ui/StepButton'
 import { TextInput } from '../../ui/TextInput'
 import { notify } from '../../ui/Toast'
-import { type Run, why } from './run'
+import { type Run, parse as startParse, why } from './run'
 import { type ParseProgress, begin, nextProgress, parseSteps } from './stage'
 import { storedAnswer } from './state'
 import type { Analysis } from './types'
@@ -174,6 +174,8 @@ export function SetupStep({
     setBusy(true)
     setProgress(begin(answerPdf !== ''))
     const page = Number(startPage)
+    // Ahead of the call: a cached parse can land before it returns.
+    const undo = startParse()
     try {
       const r = await (await api()).start_analysis(
         msPath,
@@ -187,6 +189,7 @@ export function SetupStep({
     } catch (err) {
       notify('bad', `解析失败：${why(err)}`)
     }
+    undo()
     setProgress((p) => ({ ...p, failed: true }))
     setBusy(false)
   }

@@ -37,8 +37,16 @@ export function abort() {
   patch(transition.abort(state))
 }
 
-export function recorded(paperId: string) {
-  patch(transition.recorded(state, paperId))
+export function recorded(paperId: string, sittingId: string | undefined) {
+  patch(transition.recorded(state, paperId, sittingId))
+}
+
+/** A parse is being asked for. Returns the undo for one that is refused: the
+ * parse already running keeps what it was asked for. */
+export function parse(): () => void {
+  const { parsedFor } = state
+  patch(transition.parse(state))
+  return () => patch({ parsedFor })
 }
 
 /** What a rejected bridge call says. */

@@ -76,6 +76,8 @@ export function MarkTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [intent])
 
+  const rest = targetFor(run, analysis?.paper_id)?.rest
+
   const furthest = Math.max(reached, analysis ? 1 : 0)
 
   const go = (next: number) => {
@@ -129,11 +131,11 @@ export function MarkTab({
           // mark scheme to review afterwards, so it has no third step.
           <McqStep analysis={analysis} run={run} />
         ) : step === 1 && analysis ? (
-          // Its ticks are of one paper's questions.
+          // Its ticks are of one paper's questions, and start from `rest`.
           <GradeStep
-            key={`${analysis.paper_id}:${Object.keys(analysis.questions ?? {}).join()}`}
+            key={`${analysis.paper_id}:${Object.keys(analysis.questions ?? {}).join()}:${rest}`}
             analysis={analysis}
-            rest={targetFor(run, analysis.paper_id)?.rest}
+            rest={rest}
             busy={run.grading}
             onStart={startGrading}
           />

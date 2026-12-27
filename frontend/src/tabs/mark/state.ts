@@ -36,10 +36,15 @@ export interface Run {
     paperId: string
     sittingId: string | null
     rest: string[]
+    /** Its paper has been parsed since: that parse is what gets graded into it.
+     * An earlier one can hold another attempt's answers. */
+    inForce?: true
     /** Its answer PDF, or the one parsed for it since; absent when neither is
      * known. */
     answerPath?: string
   } | null
+  /** The target there was when the running parse was asked for. */
+  parsedFor: Run['target']
   /** A score is being recorded. */
   confirming: boolean
   mcq: McqRun
@@ -73,6 +78,7 @@ export const EMPTY: Run = {
   topicPicks: {},
   errorPicks: {},
   target: null,
+  parsedFor: null,
   confirming: false,
   mcq: {
     qpPath: '',
@@ -161,24 +167,37 @@ export function failedKeys(run: Run): string[] {
   return run.queue.filter((k) => !done.has(k)).sort(compareResultKeys)
 }
 
+/** A parse is being asked for. */
+export function parse(run: Run): Run {
+  return { ...run, parsedFor: run.target }
+}
+
 /** A paper was analysed. The graded round stays: it can still be edited and
- * recorded. A target stays only if it is of this paper. */
+ * recorded. */
 function analysed(run: Run, analysis: Analysis): Run {
   const paperId = analysis.paper_id ?? ''
-  const target = targetFor(run, paperId)
-  const answerPath = analysis.answer_path
   return {
     ...run,
     analysis,
-    target: target && answerPath ? { ...target, answerPath } : target,
+    target: afterParse(run, analysis),
+    parsedFor: null,
     mcq: { ...EMPTY.mcq, paperId },
   }
 }
 
+/** The target once *analysis* is in: in force if it is of that paper, dropped
+ * if not. One set while the parse was running waits for the next. */
+function afterParse({ target, parsedFor }: Run, analysis: Analysis): Run['target'] {
+  if (!target || target !== parsedFor) return target
+  if (tidy(target.paperId) !== tidy(analysis.paper_id)) return null
+  return { ...target, inForce: true, answerPath: analysis.answer_path || target.answerPath }
+}
+
 /** An analysis made before this page was loaded. It says nothing about the
- * sitting grading is being started from. */
+ * sitting grading is being started from, nor about a parse under way. */
 export function restore(run: Run, analysis: Analysis): Run {
-  return { ...reduce(run, { ...analysis, type: 'analysis' }), target: run.target }
+  const { target, parsedFor } = run
+  return { ...reduce(run, { ...analysis, type: 'analysis' }), target, parsedFor }
 }
 
 /** The answer PDF 选卷 starts with, for *paperId* or, when null, an uploaded
@@ -186,23 +205,27 @@ export function restore(run: Run, analysis: Analysis): Run {
  * be another attempt, and would be recorded over this one. */
 export function storedAnswer(run: Run, paperId: string | null): string {
   if (!run.target) return run.analysis?.answer_path ?? ''
-  return paperId === null || targetFor(run, paperId) ? (run.target.answerPath ?? '') : ''
+  const own = paperId === null || tidy(paperId) === tidy(run.target.paperId)
+  return own ? (run.target.answerPath ?? '') : ''
 }
 
 /** As `modules.sittings.tidy_paper_id` reads a typed one. */
 const tidy = (paperId: string | undefined) => paperId?.trim().toLowerCase()
 
-export function targetFor(run: Run, paperId: string | undefined): Run['target'] {
-  return tidy(run.target?.paperId) === tidy(paperId) ? run.target : null
+/** What grading or recording *paperId* goes into; null while the target still
+ * waits for its parse. */
+export function targetFor({ target }: Run, paperId: string | undefined): Run['target'] {
+  return target?.inForce && tidy(target.paperId) === tidy(paperId) ? target : null
 }
 
 /** A new round has been asked for: clear the last one before its events land. */
 export function begin(run: Run, total: number, kind: Run['kind'] = 'paper'): Run {
-  const { analysis, target, mcq, confirming } = run
+  const { analysis, target, parsedFor, mcq, confirming } = run
   return {
     ...EMPTY,
     analysis,
     target,
+    parsedFor,
     mcq,
     confirming,
     previous: run,
@@ -236,8 +259,11 @@ export function abort(run: Run): Run {
   }
 }
 
-/** A score for *paperId* is on record. A target of that paper is used up:
- * recording another answer paper into its sitting would overwrite it. */
-export function recorded(run: Run, paperId: string): Run {
-  return targetFor(run, paperId) ? { ...run, target: null } : run
+/** A score for *paperId* is on record in *sittingId*. A target that was
+ * recorded into is used up: another answer paper would overwrite it. One an
+ * earlier round's record went past is still to come. */
+export function recorded(run: Run, paperId: string, sittingId: string | undefined): Run {
+  const target = targetFor(run, paperId)
+  if (!target || (target.sittingId !== null && target.sittingId !== sittingId)) return run
+  return { ...run, target: null }
 }

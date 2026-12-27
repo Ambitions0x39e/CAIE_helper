@@ -57,7 +57,7 @@ export function McqStep({ analysis, run }: { analysis: Analysis; run: Run }) {
       const r = await (await api()).confirm_mcq(paperId, manual, sittingId)
       notify(r.success ? 'ok' : 'bad', r.success ? '分数已记录' : `记录失败：${r.error ?? ''}`)
       if (r.success) {
-        recorded(paperId)
+        recorded(paperId, r.sitting_id)
         if (r.sitting_id) openSitting(r.sitting_id)
       }
     } catch (err) {
