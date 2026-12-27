@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { api } from '../../lib/bridge'
-import { MCQ_JOB, onJobEvent } from '../../lib/jobs'
 import { reloadSittings } from '../../lib/useSittings'
 import { Button } from '../../ui/Button'
 import { Metric } from '../../ui/Metric'
@@ -8,74 +7,51 @@ import { TextInput } from '../../ui/TextInput'
 import { notify } from '../../ui/Toast'
 import { compareQuestionIds } from './cells'
 import { isValidManual } from './mcq'
+import { type Run, patch, patchMcq, recorded } from './run'
 import type { Analysis } from './types'
 
-export function McqStep({ analysis }: { analysis: Analysis }) {
+export function McqStep({ analysis, run }: { analysis: Analysis; run: Run }) {
   const questionIds = useMemo(
     () => Object.keys(analysis.questions ?? {}).sort(compareQuestionIds),
     [analysis],
   )
 
-  const [qpPath, setQpPath] = useState(analysis.answer_path ?? '')
-  const [busy, setBusy] = useState(false)
-  const [detected, setDetected] = useState<Record<string, string>>({})
-  const [undetected, setUndetected] = useState<string[]>([])
-  const [answerKey, setAnswerKey] = useState<Record<string, string>>({})
-  const [manual, setManual] = useState<Record<string, string>>({})
-  const [scored, setScored] = useState<{
-    score: number
-    total: number
-    per_question: Record<string, boolean>
-  } | null>(null)
-  const [paperId, setPaperId] = useState(analysis.paper_id ?? '')
-
-  useEffect(
-    () =>
-      onJobEvent((e) => {
-        if (e.type === 'mcq_progress') notify('warn', `正在识别第 ${e.batch}/${e.total} 页…`)
-        else if (e.type === 'mcq_detected') {
-          setDetected(e.detected as Record<string, string>)
-          setUndetected(e.undetected as string[])
-          setAnswerKey(e.answer_key as Record<string, string>)
-          if (e.undetected.length > 0) {
-            notify(
-              'warn',
-              `${e.undetected.length} 题没识别出来：${e.undetected.join(', ')}`,
-            )
-          }
-        } else if (e.type === 'error' && e.job === MCQ_JOB) notify('bad', e.message)
-        else if (e.type === 'finished' && e.job === MCQ_JOB) setBusy(false)
-      }),
-    [],
-  )
+  const { busy, detected, undetected, answerKey, manual, scored, paperId } = run.mcq
+  const qpPath = run.mcq.qpPath || (analysis.answer_path ?? '')
 
   const pick = async () => {
     const p = await (await api()).pick_pdf()
-    if (p) setQpPath(p)
+    if (p) patchMcq({ qpPath: p })
   }
 
   const detect = async () => {
-    setBusy(true)
-    setScored(null)
+    patchMcq({ busy: true, scored: null })
     notify('warn', '正在识别答案…')
     const name = qpPath.split(/[\\/]/).pop() ?? ''
     const r = await (await api()).start_mcq_detection(qpPath, name)
     if (!r.success) {
       notify('bad', `识别失败：${r.error ?? ''}`)
-      setBusy(false)
+      patchMcq({ busy: false })
     }
   }
 
   const score = async () => {
     const r = await (await api()).score_mcq(manual)
-    if (r.success) setScored(r as typeof scored)
+    if (r.success) patchMcq({ scored: r })
     else notify('bad', `打分失败：${r.error ?? ''}`)
   }
 
   const confirm = async () => {
-    const r = await (await api()).confirm_mcq(paperId, manual)
-    if (r.success) void reloadSittings()
-    notify(r.success ? 'ok' : 'bad', r.success ? '分数已记录' : `记录失败：${r.error ?? ''}`)
+    patch({ confirming: true })
+    try {
+      const r = await (await api()).confirm_mcq(paperId, manual, run.target?.sittingId ?? null)
+      if (r.success) recorded()
+      // A failed confirm can still have written the sitting.
+      void reloadSittings()
+      notify(r.success ? 'ok' : 'bad', r.success ? '分数已记录' : `记录失败：${r.error ?? ''}`)
+    } finally {
+      patch({ confirming: false })
+    }
   }
 
   /** What each question will actually be scored on. */
@@ -112,11 +88,11 @@ export function McqStep({ analysis }: { analysis: Analysis }) {
               <Button onClick={score}>打分</Button>
               <TextInput
                 value={paperId}
-                onChange={setPaperId}
+                onChange={(v) => patchMcq({ paperId: v })}
                 placeholder="卷号"
                 className="w-44"
               />
-              <Button tone="accent" onClick={confirm} disabled={!paperId || !scored}>
+              <Button tone="accent" onClick={confirm} disabled={run.confirming || !paperId || !scored}>
                 记录分数
               </Button>
             </div>
@@ -141,7 +117,7 @@ export function McqStep({ analysis }: { analysis: Analysis }) {
                     placeholder={detected[q] ?? '—'}
                     maxLength={1}
                     onChange={(e) =>
-                      setManual({ ...manual, [q]: e.target.value.toUpperCase() })
+                      patchMcq({ manual: { ...manual, [q]: e.target.value.toUpperCase() } })
                     }
                     className={`selectable w-8 rounded border border-hairline bg-raised px-1 py-0.5
                                 text-center text-body uppercase ${mine ? 'text-ink' : 'text-faint'}`}

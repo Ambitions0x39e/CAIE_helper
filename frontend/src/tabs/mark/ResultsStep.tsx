@@ -16,7 +16,8 @@ import {
   resultKey,
   scoreBand,
 } from './cells'
-import type { Run } from './run'
+import { type Run, getSnapshot, patch, recorded, retry } from './run'
+import { failedKeys } from './state'
 import { ERROR_LABELS, type ErrorType, type QuestionResult } from './types'
 
 const UNCLASSIFIED = '未分类'
@@ -25,45 +26,33 @@ const UNCLASSIFIED = '未分类'
  * listbox uses to mean nothing is chosen, not that 未分类 was. */
 const NONE = '__none__'
 
-export function ResultsStep({
-  paperId: analysedId,
-  run,
-}: {
-  /** The analysed paper's id, which a whole paper is recorded under unless
-   * the student types another. */
-  paperId: string
-  run: Run
-}) {
-  const { queue, results, grading, progress } = run
+export function ResultsStep({ run }: { run: Run }) {
+  const { queue, results, grading, progress, paperId, scores, topicPicks, errorPicks } = run
   const whole = run.kind === 'paper'
-  const [overrides, setOverrides] = useState<Record<string, string>>({})
   const [open, setOpen] = useState<string | null>(null)
-  const [paperId, setPaperId] = useState(analysedId)
-  /** Every override is keyed by `resultKey`. Topic: the id the student
-   * picked; null is 未分类; absent keeps the model's tag. */
-  const [topicOverrides, setTopicOverrides] = useState<Record<string, string | null>>({})
-  const [errorOverrides, setErrorOverrides] = useState<Record<string, ErrorType | null>>({})
-  /** A whole paper's topics, which follow the paper id typed below. Null
-   * when the paper has no topics to pick from — no syllabus, or a component
-   * it does not map. */
-  const [typedTopics, setTypedTopics] = useState<Record<string, string> | null>(null)
 
+  // A whole paper's topics follow the paper id typed below. A list that is
+  // not there is not stored: grading may still be fetching the syllabus.
+  const missing = whole && run.topics[paperId] === undefined
   useEffect(() => {
-    if (!whole) return
+    if (!missing) return
     api()
       .then((a) => a.topics_for(paperId))
-      .then(setTypedTopics)
-      .catch(() => setTypedTopics(null))
-  }, [paperId, whole])
+      .then((t) => {
+        if (t) patch({ topics: { ...getSnapshot().topics, [paperId]: t } })
+      })
+      .catch(() => undefined)
+  }, [paperId, missing, grading])
 
-  /** A hand-back's questions each pick from their own paper's list. */
-  const topicsOf = (paper: string) => (whole ? typedTopics : (run.topics[paper] ?? null))
+  /** A hand-back's questions each pick from their own paper's list. Null when
+   * a paper has none — no syllabus, or a component it does not map. */
+  const topicsOf = (paper: string) => run.topics[whole ? paperId : paper] ?? null
 
   const keyOf = (r: QuestionResult) => resultKey(r.paper_id, r.question)
   const topicOf = (r: QuestionResult) =>
-    keyOf(r) in topicOverrides ? topicOverrides[keyOf(r)] : r.topic
+    keyOf(r) in topicPicks ? topicPicks[keyOf(r)] : r.topic
   const errorOf = (r: QuestionResult) =>
-    keyOf(r) in errorOverrides ? errorOverrides[keyOf(r)] : r.error_type
+    keyOf(r) in errorPicks ? errorPicks[keyOf(r)] : r.error_type
   const topicName = (r: QuestionResult) => {
     const id = topicOf(r)
     return id ? (topicsOf(r.paper_id)?.[id] ?? id) : UNCLASSIFIED
@@ -78,35 +67,33 @@ export function ResultsStep({
    * applies on the Python side, so the number shown here is the number
    * recorded. A blank or unparseable box falls back to the model's mark. */
   const scoreOf = (r: QuestionResult) => {
-    const raw = overrides[keyOf(r)]
+    const raw = scores[keyOf(r)]
     const n = raw === undefined || raw === '' ? Number.NaN : Number(raw)
     return Number.isFinite(n) ? n : r.total
   }
 
-  const summary = useMemo(() => {
-    const score = results.reduce((s, r) => s + scoreOf(r), 0)
-    const max = results.reduce((s, r) => s + r.max, 0)
-    return { score, max }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [results, overrides])
+  const score = results.reduce((s, r) => s + scoreOf(r), 0)
+  const max = results.reduce((s, r) => s + r.max, 0)
 
   const confirm = async () => {
     const numeric: Record<string, number> = {}
-    for (const [k, v] of Object.entries(overrides)) {
+    for (const [k, v] of Object.entries(scores)) {
       const n = Number(v)
       if (v !== '' && Number.isFinite(n)) numeric[k] = n
     }
-    const r = await (await api()).confirm_results(
-      paperId,
-      numeric,
-      topicOverrides,
-      errorOverrides,
-    )
-    if (r.success) {
-      notify('ok', '分数已记录')
+    patch({ confirming: true })
+    try {
+      const r = await (await api()).confirm_results(paperId, numeric, topicPicks, errorPicks)
+      if (r.success) {
+        recorded()
+        notify('ok', '分数已记录')
+      } else {
+        notify('bad', `记录失败：${r.error ?? ''}`)
+      }
+      // A failed confirm can still have written the sitting.
       void reloadSittings()
-    } else {
-      notify('bad', `记录失败：${r.error ?? ''}`)
+    } finally {
+      patch({ confirming: false })
     }
   }
 
@@ -127,21 +114,22 @@ export function ResultsStep({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
         <Metric
-          score={summary.score}
-          max={summary.max}
+          score={score}
+          max={max}
           note={`${results.length}/${order.length} 题`}
         />
         {!grading && (
           <div className="ml-auto flex items-center gap-2">
+            {failedKeys(run).length > 0 && <Button onClick={retry}>重批失败的题</Button>}
             {whole && (
               <TextInput
                 value={paperId}
-                onChange={setPaperId}
+                onChange={(v) => patch({ paperId: v })}
                 placeholder="卷号"
                 className="w-48"
               />
             )}
-            <Button tone="accent" onClick={confirm} disabled={whole && !paperId}>
+            <Button tone="accent" onClick={confirm} disabled={run.confirming || (whole && !paperId)}>
               记录分数
             </Button>
           </div>
@@ -234,9 +222,9 @@ export function ResultsStep({
             <label className="flex items-center gap-2 text-caption text-muted">
               改分
               <TextInput
-                value={overrides[keyOf(detail)] ?? ''}
+                value={scores[keyOf(detail)] ?? ''}
                 placeholder={String(detail.total)}
-                onChange={(v) => setOverrides({ ...overrides, [keyOf(detail)]: v })}
+                onChange={(v) => patch({ scores: { ...scores, [keyOf(detail)]: v } })}
                 inputMode="decimal"
                 className="w-20"
               />
@@ -247,9 +235,8 @@ export function ResultsStep({
                 label="topic"
                 value={topicOf(detail) ?? NONE}
                 onChange={(v) =>
-                  setTopicOverrides({
-                    ...topicOverrides,
-                    [keyOf(detail)]: v === NONE ? null : v,
+                  patch({
+                    topicPicks: { ...topicPicks, [keyOf(detail)]: v === NONE ? null : v },
                   })
                 }
                 options={[
@@ -267,9 +254,11 @@ export function ResultsStep({
                 label="丢分原因"
                 value={errorOf(detail) ?? NONE}
                 onChange={(v) =>
-                  setErrorOverrides({
-                    ...errorOverrides,
-                    [keyOf(detail)]: v === NONE ? null : (v as ErrorType),
+                  patch({
+                    errorPicks: {
+                      ...errorPicks,
+                      [keyOf(detail)]: v === NONE ? null : (v as ErrorType),
+                    },
                   })
                 }
                 options={[

@@ -5,10 +5,13 @@ import type { Analysis } from './types'
 
 export function GradeStep({
   analysis,
+  rest,
   busy,
   onStart,
 }: {
   analysis: Analysis
+  /** The questions the sitting being finished still lacks. */
+  rest?: string[]
   busy: boolean
   onStart: (questionIds: string[]) => void
 }) {
@@ -16,7 +19,9 @@ export function GradeStep({
     () => Object.keys(analysis.questions ?? {}).sort(compareQuestionIds),
     [analysis],
   )
-  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set(questionIds))
+  const [picked, setPicked] = useState<ReadonlySet<string>>(
+    () => new Set(rest?.length ? questionIds.filter((q) => rest.includes(q)) : questionIds),
+  )
 
   const toggle = (q: string) => {
     const next = new Set(picked)

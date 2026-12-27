@@ -7,7 +7,7 @@ import { notify } from '../../ui/Toast'
 import { GradeStep } from './GradeStep'
 import { McqStep } from './McqStep'
 import { ResultsStep } from './ResultsStep'
-import { abort, begin, clear, getSnapshot, subscribe } from './run'
+import { abort, begin, getSnapshot, patch, patchMcq, subscribe } from './run'
 import { SetupStep } from './SetupStep'
 import type { Analysis } from './types'
 
@@ -42,6 +42,11 @@ export function MarkTab({
       .then((a) => {
         if (a.ready) {
           setAnalysis(a as Analysis)
+          // A reloaded page has the analysis but none of the typed ids.
+          if (!getSnapshot().paperId) {
+            patch({ paperId: a.paper_id as string })
+            patchMcq({ paperId: a.paper_id as string })
+          }
           setReached((r) => Math.max(r, 1))
         }
       })
@@ -67,7 +72,6 @@ export function MarkTab({
 
   const onAnalysed = useCallback((a: Analysis) => {
     setAnalysis(a)
-    clear()
     setReached((r) => Math.max(r, 1))
     setDir(1)
     setStep(1)
@@ -81,7 +85,10 @@ export function MarkTab({
     setReached(2)
     setDir(1)
     setStep(2)
-    const r = await (await api()).start_grading(questionIds)
+    const r = await (await api()).start_grading(
+      questionIds,
+      getSnapshot().target?.sittingId ?? null,
+    )
     if (!r.success) {
       notify('bad', r.error ?? '无法开始批改')
       abort()
@@ -106,11 +113,16 @@ export function MarkTab({
         ) : step === 1 && analysis?.paper_type === 'mcq' ? (
           // MCQ detects and scores in one place — there is no per-question
           // mark scheme to review afterwards, so it has no third step.
-          <McqStep analysis={analysis} />
+          <McqStep analysis={analysis} run={run} />
         ) : step === 1 && analysis ? (
-          <GradeStep analysis={analysis} busy={run.grading} onStart={startGrading} />
+          <GradeStep
+            analysis={analysis}
+            rest={run.target?.rest}
+            busy={run.grading}
+            onStart={startGrading}
+          />
         ) : step === 2 && (analysis || handedBack) ? (
-          <ResultsStep paperId={analysis?.paper_id ?? ''} run={run} />
+          <ResultsStep run={run} />
         ) : (
           <div className="text-caption text-muted">先在「选卷」里解析一份卷子</div>
         )}

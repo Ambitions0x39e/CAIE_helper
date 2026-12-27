@@ -150,8 +150,12 @@ export interface PyApi {
     start_page: number | null, force: boolean,
   ): Promise<SimpleResult>
   analysis(): Promise<{ ready: boolean; [k: string]: unknown }>
-  start_grading(question_ids: string[]): Promise<SimpleResult>
-  start_handback(export_id: string, pdf_path: string): Promise<SimpleResult>
+  start_grading(question_ids: string[], sitting_id?: string | null): Promise<SimpleResult>
+  /** Grade the last run's `"<paper_id>:<question>"` keys again. */
+  retry_grading(keys: string[]): Promise<SimpleResult>
+  start_handback(
+    export_id: string, pdf_path: string, sitting_id?: string | null, only?: string[],
+  ): Promise<SimpleResult>
   start_mcq_detection(
     qp_path: string, source_filename?: string,
   ): Promise<SimpleResult>
@@ -164,7 +168,7 @@ export interface PyApi {
     }
   >
   confirm_mcq(
-    paper_id: string, manual: Record<string, string>,
+    paper_id: string, manual?: Record<string, string>, sitting_id?: string | null,
   ): Promise<SimpleResult & { sitting_id?: string; score?: number; total?: number }>
   confirm_results(
     paper_id: string,
