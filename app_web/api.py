@@ -24,13 +24,14 @@ import threading
 import webbrowser
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from contextlib import suppress
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
 import webview
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from app_web.jobs import main_window, push, running, start
 from core.config_store import ConfigStore
@@ -43,9 +44,16 @@ from core.models import (
     MistakeRecord,
     PaperRecord,
     PaperType,
+    Sitting,
 )
 from core.settings import GraderConfig, MailConfig, app_settings
-from core.storage import AttemptStore, CSVStore, ExportStore, MistakeStore
+from core.storage import (
+    AttemptStore,
+    CSVStore,
+    ExportStore,
+    MistakeStore,
+    SittingStore,
+)
 from modules.downloader import (
     DownloadRequest,
     DownloadResult,
@@ -55,7 +63,7 @@ from modules.downloader import (
 from modules.exports import build_record
 from modules.grade_lines import GradeLines
 from modules.mailer import GoodNotesMailer, MailRequest
-from modules.manager import DeleteRequest, PaperManager, ScoreUpdate
+from modules.manager import DeleteRequest, PaperManager
 from modules.marking.answer_sheet import build_answer_sheet, typeset_answers
 from modules.marking.attempts import attempts_from_results
 from modules.marking.grader import QuestionResult
@@ -106,6 +114,14 @@ from modules.marking.workflow import (
 )
 from modules.practice import PracticeRequest, build_practice, component_topics
 from modules.question_view import list_questions, question_images
+from modules.sittings import (
+    Book,
+    ScoreEntry,
+    on_day,
+    record_run,
+    record_total,
+    tidy_paper_id,
+)
 from modules.tutor import read_notes, refresh_notes
 from modules.updater import AppUpdater, current_app_version, format_progress
 
@@ -143,6 +159,13 @@ class _Analysis:
     doc: ScannedDocument | None
     paper_type: PaperType
     answer_path: str | None
+    #: An MCQ paper's ticked question paper, the letters the VL read off it
+    #: (before any manual overlay; None until it has), and the sitting their
+    #: score was recorded in. Kept on the analysis, so one paper's letters
+    #: never score the next one, nor land in its sitting.
+    mcq_answer_path: str = ""
+    mcq_detected: dict[str, str] | None = None
+    mcq_sitting: str | None = None
 
     @property
     def paper_id(self) -> str:
@@ -150,9 +173,43 @@ class _Analysis:
         return downloaded_paper_id(self.config.paper_id) or self.config.paper_id
 
 
-def _invalid(exc: ValidationError) -> Payload:
-    """A ValidationError as the same payload a failed operation returns."""
+@dataclass
+class _Run:
+    """One grading run, from its start until the next one replaces it.
+
+    It holds everything confirming it needs, so parsing another paper while
+    its results are open changes nothing about it.
+    """
+
+    sheet: Sheet
+    paper_configs: Mapping[str, tuple[PaperConfig, PaperType]]
+    topics_of: Callable[[str], dict[str, str] | None]
+    #: The export's title; "" for a whole paper, which goes by its id.
+    title: str
+    #: Every (paper, question) there is to grade, in question order.
+    expected: list[tuple[str, str]]
+    results: list[QuestionResult] = field(default_factory=list)
+    #: The sitting it was recorded in; recording it again goes there too.
+    sitting_id: str | None = None
+
+
+#: What recording a score raises for input it refuses or a file it cannot use.
+_REFUSED = (ValueError, KeyError, OSError)
+
+_SCORES = TypeAdapter(dict[str, float])
+
+
+def _invalid(exc: Exception) -> Payload:
+    """*exc* as the same payload a failed operation returns."""
+    if isinstance(exc, KeyError):
+        return {"success": False, "error": "找不到这次作答"}
+    if isinstance(exc, OSError):
+        return {"success": False, "error": f"保存失败：{describe(exc)}"}
     return {"success": False, "error": describe(exc)}
+
+
+def _now() -> datetime.datetime:
+    return datetime.datetime.now().astimezone()
 
 
 def _save_to_chosen_file(
@@ -193,6 +250,11 @@ class Api:
         self._manager = PaperManager(self._store)
         self._mistakes = MistakeStore()
         self._attempts = AttemptStore()
+        self._sittings = SittingStore()
+        #: Held for every change to the three tables above. Each bridge call
+        #: runs on a thread of its own, and a change reads a whole file and
+        #: writes it back: two at once would lose one of them.
+        self._write_lock = threading.Lock()
         self._exports = ExportStore()
         self._updater = AppUpdater()
         #: The installer the last check pointed at. The page never names a
@@ -202,15 +264,7 @@ class Api:
         # error. The UI hides the GoodNotes affordance rather than failing it.
         self._mail = MailConfig.try_load()
         self._analysis: _Analysis | None = None
-        #: The last run graded and what came back, held until confirmed.
-        self._sheet: Sheet | None = None
-        self._results: list[QuestionResult] = []
-        #: The topic list each paper of the run was graded against.
-        self._sheet_topics: dict[str, dict[str, str] | None] = {}
-        #: Letters the VL read off the annotated QP, before any manual
-        #: overlay. Kept apart from the manual boxes so re-scoring does
-        #: not need another detection pass.
-        self._mcq_detected: dict[str, str] = {}
+        self._run: _Run | None = None
         #: The last practice set built, held until the user picks where to
         #: save it — the build is minutes of work a cancelled dialog must not
         #: throw away.
@@ -331,20 +385,8 @@ class Api:
     # -- manage: papers ------------------------------------------------------
 
     def papers(self) -> list[Payload]:
-        """Every stored paper. Drives 总览's tally and 整理's list alike."""
+        """Every paper in the library, as its files."""
         return [r.model_dump(mode="json") for r in self._store.load_all()]
-
-    def submit_score(
-        self, paper_id: str, score_raw: float, score_total: float,
-    ) -> Payload:
-        """Record a paper's marks, which also moves it to Completed."""
-        try:
-            update = ScoreUpdate(
-                paper_id=paper_id, score_raw=score_raw, score_total=score_total,
-            )
-        except ValidationError as exc:
-            return _invalid(exc)
-        return self._manager.submit_score(update).model_dump(mode="json")
 
     def delete_paper(
         self, paper_id: str, delete_local_files: bool = False,
@@ -387,6 +429,48 @@ class Api:
             record.qp_path, record.ms_path, question_id,
         ).model_dump(mode="json")
 
+    # -- sittings ------------------------------------------------------------
+
+    def _book(self) -> Book:
+        return Book(self._sittings, self._attempts, self._mistakes)
+
+    def _all_sittings(self) -> list[Sitting]:
+        # Under the lock: a file being rewritten reads as cut off halfway.
+        with self._write_lock:
+            return self._sittings.load_all()
+
+    def sittings(self) -> list[Payload]:
+        """Every score on record, the latest done first."""
+        return [
+            s.model_dump(mode="json")
+            for s in sorted(
+                self._all_sittings(), key=lambda s: s.done_at, reverse=True,
+            )
+        ]
+
+    def record_score(
+        self, paper_id: str, score_raw: float, score_total: float, day: str,
+    ) -> Payload:
+        """Record a typed total for a paper, done on *day* (``YYYY-MM-DD``).
+        The paper need not be in the library."""
+        try:
+            done_at = on_day(datetime.date.fromisoformat(day), _now())
+        # A day the platform cannot place in local time — before 1970 on
+        # Windows — is an OSError or OverflowError.
+        except (ValueError, TypeError, OSError, OverflowError):
+            return {"success": False, "error": f"日期不对：{day}"}
+        with self._write_lock:
+            try:
+                entry = ScoreEntry(
+                    paper_id=paper_id, score_raw=score_raw, score_total=score_total,
+                )
+                sitting = record_total(
+                    self._book(), **entry.model_dump(), done_at=done_at,
+                )
+            except _REFUSED as exc:
+                return _invalid(exc)
+        return {"success": True, "sitting_id": sitting.sitting_id}
+
     # -- manage: mistakes ----------------------------------------------------
 
     def mistakes(self) -> list[Payload]:
@@ -415,27 +499,28 @@ class Api:
         re-filed with it, or a topic's loss rate would count the mistake under
         one topic and the attempt under another.
         """
-        records = self._mistakes.load_all()
         topics = self.topics_for(paper_id) or {}
-        hit = False
-        rewritten = []
-        for record in records:
-            if record.paper_id == paper_id and record.question_id == question_id:
-                rewritten.append(retag(record, topic_id, topics))
-                hit = True
-            else:
-                rewritten.append(record)
-        if not hit:
-            return {
-                "success": False,
-                "error": f"找不到这条错题：{paper_id} {question_id}",
-            }
-        self._mistakes.save_all(rewritten)
-        self._attempts.save_all([
-            retag(a, topic_id, topics)
-            if a.paper_id == paper_id and a.question_id == question_id else a
-            for a in self._attempts.load_all()
-        ])
+        with self._write_lock:
+            records = self._mistakes.load_all()
+            hit = False
+            rewritten = []
+            for record in records:
+                if record.paper_id == paper_id and record.question_id == question_id:
+                    rewritten.append(retag(record, topic_id, topics))
+                    hit = True
+                else:
+                    rewritten.append(record)
+            if not hit:
+                return {
+                    "success": False,
+                    "error": f"找不到这条错题：{paper_id} {question_id}",
+                }
+            self._mistakes.save_all(rewritten)
+            self._attempts.save_all([
+                retag(a, topic_id, topics)
+                if a.paper_id == paper_id and a.question_id == question_id else a
+                for a in self._attempts.load_all()
+            ])
         return {"success": True}
 
     def _chosen_mistakes(self, indices: list[int]) -> list[MistakeRecord]:
@@ -585,7 +670,7 @@ class Api:
         only grading reads."""
         return [
             {
-                **m.model_dump(mode="json", exclude={"papers"}),
+                **m.model_dump(mode="json", exclude={"papers", "graded_at"}),
                 "question_count": len(m.questions),
             }
             for m in self._exports.load_all()
@@ -597,7 +682,11 @@ class Api:
             manifest = self._exports.read(export_id)
         except (OSError, ValueError, KeyError) as exc:
             return {"success": False, "error": f"读不了这条导出记录：{describe(exc)}"}
-        if manifest.graded_at is None:
+        try:
+            graded = any(s.source == export_id for s in self._all_sittings())
+        except (OSError, ValueError) as exc:
+            return {"success": False, "error": describe(exc)}
+        if not graded:
             return {"success": False, "error": "批改后才有答案"}
 
         def parts_of(paper_id: str) -> dict[str, ExportedMark] | None:
@@ -786,21 +875,27 @@ class Api:
             ],
         )
 
-        paper_configs = {a.paper_id: (a.config, a.paper_type)}
-
-        def work() -> None:
-            self._announce(sheet, paper_configs)
-            subject_id = subject_id_of(a.paper_id)
+        def topics_of(paper_id: str) -> dict[str, str] | None:
+            subject_id = subject_id_of(paper_id)
             # A subject nobody imported a syllabus for would grade with every
             # question 未分类, and nothing tells the student to go import one.
             syllabus = load_syllabus(subject_id)
             if syllabus is None and subject_id.isdigit():
                 push({"type": "syllabus_fetch", "subject_id": subject_id})
                 syllabus = fetch_syllabus(subject_id)
-            self._grade(
-                config, sheet, paper_configs,
-                lambda pid: topics_for_paper(syllabus, pid),
-            )
+            return topics_for_paper(syllabus, paper_id)
+
+        run = _Run(
+            sheet=sheet,
+            paper_configs={a.paper_id: (a.config, a.paper_type)},
+            topics_of=topics_of,
+            title="",
+            expected=[(a.paper_id, q) for q in a.config.questions],
+        )
+
+        def work() -> None:
+            self._announce(run)
+            self._grade(config, run)
 
         return start("批改", work)
 
@@ -831,55 +926,55 @@ class Api:
             ]
             if not handback.sheet.items:
                 raise ValueError("；".join(["没有可批改的题", *skipped]))
-            self._announce(
-                handback.sheet, handback.paper_configs, topics, skipped,
+            run = _Run(
+                sheet=handback.sheet,
+                paper_configs=handback.paper_configs,
+                topics_of=topics.get,
                 title=manifest.title,
+                expected=[
+                    (pid, q)
+                    for pid, paper in manifest.papers.items()
+                    for q in (paper.ms or {})
+                ],
             )
-            self._grade(config, handback.sheet, handback.paper_configs, topics.get)
+            self._announce(run, topics, skipped)
+            self._grade(config, run)
 
         return start("批改", work)
 
     def _announce(
         self,
-        sheet: Sheet,
-        paper_configs: Mapping[str, tuple[PaperConfig, PaperType]],
+        run: _Run,
         topics: Mapping[str, dict[str, str] | None] | None = None,
         skipped: list[str] | None = None,
-        *,
-        title: str = "",
     ) -> None:
-        """Tell the page what this run is about to grade, before any of it is
-        graded — the results page lays the run out from this."""
-        self._sheet = None
-        self._results = []
-        self._sheet_topics = dict(topics or {})
+        """Make *run* the one the results page shows, and tell the page what
+        it is about to grade before any of it is graded — the page lays the
+        run out from this."""
+        self._run = run
+        items = run.sheet.items
         push({
             "type": "sheet",
-            "kind": sheet.kind,
-            "export_id": sheet.export_id,
-            "title": title,
-            "queue": [f"{i.paper_id}:{i.question_id}" for i in sheet.items],
+            "kind": run.sheet.kind,
+            "export_id": run.sheet.export_id,
+            "title": run.title,
+            "queue": [f"{i.paper_id}:{i.question_id}" for i in items],
             "max": {
                 f"{i.paper_id}:{i.question_id}":
-                    paper_configs[i.paper_id][0].questions[i.question_id].max_marks
-                for i in sheet.items
+                    run.paper_configs[i.paper_id][0]
+                    .questions[i.question_id].max_marks
+                for i in items
             },
-            "topics": self._sheet_topics,
+            "topics": dict(topics or {}),
             "skipped": skipped or [],
         })
 
-    def _grade(
-        self,
-        config: GraderConfig,
-        sheet: Sheet,
-        paper_configs: Mapping[str, tuple[PaperConfig, PaperType]],
-        topics_of: Callable[[str], dict[str, str] | None],
-    ) -> None:
+    def _grade(self, config: GraderConfig, run: _Run) -> None:
         outcome = grade_sheet(
             config=config,
-            sheet=sheet,
-            paper_configs=paper_configs,
-            topics_of=topics_of,
+            sheet=run.sheet,
+            paper_configs=run.paper_configs,
+            topics_of=run.topics_of,
             renderer=LocalRenderer(),
             on_progress=lambda done, total, qid: push(
                 {"type": "progress", "done": done, "total": total, "question": qid},
@@ -888,8 +983,7 @@ class Api:
                 {"type": "result", "result": r.model_dump(mode="json")},
             ),
         )
-        self._sheet = sheet
-        self._results = outcome.results
+        run.results = outcome.results
         push({
             "type": "graded",
             "results": [r.model_dump(mode="json") for r in outcome.results],
@@ -930,7 +1024,13 @@ class Api:
                 ),
                 source_filename=source_filename or None,
             )
-            self._mcq_detected = detected
+            # Under the lock: a score being recorded belongs to the answer
+            # paper it was read off, not to this one.
+            with self._write_lock:
+                if qp_path != a.mcq_answer_path:
+                    a.mcq_sitting = None
+                a.mcq_answer_path = qp_path
+                a.mcq_detected = detected
             push({
                 "type": "mcq_detected",
                 "detected": detected,
@@ -951,7 +1051,7 @@ class Api:
         a = self._analysis
         if a is None:
             return {"success": False, "error": "还没有解析答案键"}
-        merged = merge_mcq_answers(self._mcq_detected, manual or {})
+        merged = merge_mcq_answers(a.mcq_detected or {}, manual or {})
         score, total, per_question = score_mcq_answers(a.config, merged)
         return {
             "success": True,
@@ -964,18 +1064,33 @@ class Api:
     def confirm_mcq(
         self, paper_id: str, manual: dict[str, str] | None = None,
     ) -> Payload:
-        """Record an MCQ paper's score. No mistake rows: a wrong tick carries no
-        mark scheme to explain it, so there is nothing to file under a topic."""
-        scored = self.score_mcq(manual)
-        if not scored.get("success"):
-            return scored
-        update = self.submit_score(paper_id, scored["score"], scored["total"])
-        if not update.get("success"):
-            return update
+        """Record an MCQ paper's score. No question rows: a wrong tick carries no
+        mark scheme to explain it, so there is nothing to file under a topic.
+        One answer paper confirmed again corrects the sitting it made."""
+        a = self._analysis
+        if a is None:
+            return {"success": False, "error": "还没有解析答案键"}
+        with self._write_lock:
+            merged = merge_mcq_answers(a.mcq_detected or {}, manual or {})
+            if a.mcq_detected is None and not merged:
+                return {"success": False, "error": "还没有识别答案"}
+            score, total, _ = score_mcq_answers(a.config, merged)
+            try:
+                entry = ScoreEntry(
+                    paper_id=paper_id, score_raw=score, score_total=total,
+                )
+                sitting = record_total(
+                    self._book(), **entry.model_dump(), done_at=_now(),
+                    answer_path=a.mcq_answer_path, sitting_id=a.mcq_sitting,
+                )
+            except _REFUSED as exc:
+                return _invalid(exc)
+            a.mcq_sitting = sitting.sitting_id
         return {
             "success": True,
-            "score": scored["score"],
-            "total": scored["total"],
+            "sitting_id": sitting.sitting_id,
+            "score": score,
+            "total": total,
         }
 
     def confirm_results(
@@ -985,85 +1100,110 @@ class Api:
         topic_overrides: dict[str, str | None] | None = None,
         error_overrides: dict[str, str | None] | None = None,
     ) -> Payload:
-        """Write the graded scores to the paper's row, file its lost marks and
-        record every question as an attempt.
+        """Record the last grading run as a sitting: its score, every question
+        as an attempt, and the lost marks as mistakes. The same run confirmed
+        again corrects the sitting it made.
 
         The three override maps are keyed ``"<paper_id>:<question>"`` by the
         paper each question was graded under: a score, or the topic id / error
         type the student picked in place of the model's (None clears it). A
-        whole paper is then recorded under *paper_id*, which the student may
-        have corrected on the results page.
-
-        The mistake rows are appended, never replaced: re-grading a paper adds
-        a second set rather than editing the first, which is what makes the
-        错题本 a history instead of a snapshot.
+        whole paper is recorded under *paper_id*, which the student may have
+        corrected on the results page.
         """
-        sheet = self._sheet
-        if sheet is None or not self._results:
+        # Read once: the next run may replace it while this one is saved.
+        run = self._run
+        if run is None or not run.results:
             return {"success": False, "error": "没有可确认的批改结果"}
-        overrides = overrides or {}
+        try:
+            typed = _SCORES.validate_python(overrides or {})
+        except ValidationError:
+            return {"success": False, "error": "分数不是数字"}
         topic_picks = topic_overrides or {}
-        # model_copy skips validation, so an error type the page made up
-        # would only fail when the attempt row is built — after the score
-        # was already written.
+        # An error type the page made up leaves the model's in place, rather
+        # than failing the whole run when its attempt row is validated.
         error_picks = {
             k: e for k, e in (error_overrides or {}).items()
             if e is None or e in ERROR_TYPES
         }
 
         by_paper: dict[str, list[QuestionResult]] = {}
-        for r in self._results:
+        for r in run.results:
             by_paper.setdefault(r.paper_id, []).append(r)
 
-        now = datetime.datetime.now(datetime.UTC)
-        mistakes: list[MistakeRecord] = []
-        run: list[AttemptRecord] = []
-        filed: list[tuple[str, str]] = []
-        score = max_score = 0.0
-        for graded_as, model_results in by_paper.items():
-            pid = paper_id if sheet.kind == "paper" else graded_as
-            scores: dict[str, float] = {}
-            results = []
-            for r in model_results:
-                key = f"{graded_as}:{r.question}"
-                if key in overrides:
-                    scores[r.question] = overrides[key]
-                picked: dict[str, Any] = {}
-                if key in topic_picks:
-                    picked["topic"] = topic_picks[key]
-                if key in error_picks:
-                    picked["error_type"] = error_picks[key]
-                results.append(r.model_copy(update=picked) if picked else r)
-            summary = summarise_scores(results, scores)
-            score += summary.score
-            max_score += summary.max_score
-            # A practice set or a batch of mistakes is not the whole paper,
-            # so it has no score to put on the paper's row.
-            if sheet.kind == "paper":
-                update = self.submit_score(pid, summary.score, summary.max_score)
-                if not update.get("success"):
-                    return update
-                topics = self.topics_for(pid)
-            else:
-                topics = self._sheet_topics.get(pid)
-            mistakes += mistakes_from_results(
-                results, paper_id=pid, topics=topics, scores=scores,
-                timestamp=now,
-            )
-            run += attempts_from_results(
-                results, model_results=model_results, paper_id=pid,
-                topics=topics, scores=scores, timestamp=now,
-            )
-            filed += [(pid, r.question) for r in results]
-
-        self._mistakes.append_many(mistakes)
-        self._attempts.append_many(run)
-        if sheet.export_id is not None:
-            self._exports.mark_graded(sheet.export_id, now)
-        self._sheet = None
-        self._results = []
-        self._refresh_notes_later(filed)
-        return {"success": True, "score": score, "max_score": max_score}
+        with self._write_lock:
+            now = _now()
+            mistakes: list[MistakeRecord] = []
+            attempts: list[AttemptRecord] = []
+            score = max_score = 0.0
+            try:
+                whole = tidy_paper_id(paper_id) if run.sheet.kind == "paper" else None
+                for graded_as, model_results in by_paper.items():
+                    pid = whole or graded_as
+                    scores: dict[str, float] = {}
+                    results = []
+                    for r in model_results:
+                        key = f"{graded_as}:{r.question}"
+                        if key in typed:
+                            scores[r.question] = typed[key]
+                        picked: dict[str, Any] = {}
+                        if key in topic_picks:
+                            picked["topic"] = topic_picks[key]
+                        if key in error_picks:
+                            picked["error_type"] = error_picks[key]
+                        results.append(r.model_copy(update=picked) if picked else r)
+                    summary = summarise_scores(results, scores)
+                    score += summary.score
+                    max_score += summary.max_score
+                    topics = self.topics_for(pid) if whole else run.topics_of(pid)
+                    mistakes += mistakes_from_results(
+                        results, paper_id=pid, topics=topics, scores=scores,
+                        timestamp=now,
+                    )
+                    attempts += attempts_from_results(
+                        results, model_results=model_results, paper_id=pid,
+                        topics=topics, scores=scores, timestamp=now,
+                    )
+                source = whole or run.sheet.export_id or ""
+                sitting = record_run(
+                    self._book(),
+                    kind=run.sheet.kind,
+                    source=source,
+                    title=run.title or source,
+                    attempts=attempts,
+                    mistakes=mistakes,
+                    expected=[(whole or pid, q) for pid, q in run.expected],
+                    answer_path=run.sheet.pdf_path,
+                    now=now,
+                    sitting_id=run.sitting_id,
+                )
+            except _REFUSED as exc:
+                # The sitting is written before its rows, so one whose rows
+                # turned out to be locked is on file already. The next click
+                # has to finish it, not add another.
+                if isinstance(exc, OSError):
+                    with suppress(OSError, ValueError):
+                        run.sitting_id = next(
+                            (
+                                s.sitting_id for s in self._sittings.load_all()
+                                if s.done_at == now
+                            ),
+                            run.sitting_id,
+                        )
+                return _invalid(exc)
+            run.sitting_id = sitting.sitting_id
+            try:
+                self._refresh_notes_later(
+                    [(a.paper_id, a.question_id) for a in attempts],
+                )
+            except Exception:
+                # The score is on file; a note is only advice drawn from it.
+                _log.exception("tutor notes not refreshed")
+        return {
+            "success": True,
+            "sitting_id": sitting.sitting_id,
+            "score": score,
+            "max_score": max_score,
+        }
 
     def _refresh_notes_later(self, questions: list[tuple[str, str]]) -> None:
         """File the confirmed questions into their components' tutor notes,
@@ -1307,15 +1447,15 @@ class Api:
             return {"success": False, "error": f"分数线解析失败：{describe(exc)}"}
         return {"success": True, **doc.model_dump(mode="json")}
 
-    def trend(self, paper_ids: list[str]) -> Payload:
-        """The trend chart's points against A* / A / B / C, and the
-        rank-sum verdict on them when they are one component's."""
-        wanted = set(paper_ids)
+    def trend(self, sitting_ids: list[str]) -> Payload:
+        """The trend chart's points against A* / A / B / C, by sitting, and
+        the rank-sum verdict on them when they are one component's."""
+        wanted = set(sitting_ids)
         try:
-            records = [r for r in self._store.load_all() if r.paper_id in wanted]
+            chosen = [s for s in self._all_sittings() if s.sitting_id in wanted]
         except ValueError:
-            records = []
-        return self._grade_lines.trend(records).model_dump(mode="json")
+            chosen = []
+        return self._grade_lines.trend(chosen).model_dump(mode="json")
 
     # -- GoodNotes -----------------------------------------------------------
 

@@ -19,7 +19,7 @@ from pathlib import Path
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from core.gt_parser import ComponentThreshold, GTParser
-from core.models import PaperRecord
+from core.models import Sitting
 from modules.downloader import DownloadRequest, DownloadResult
 from modules.progress import Progress, progress
 
@@ -37,11 +37,12 @@ Fetch = Callable[[DownloadRequest], DownloadResult]
 
 class PaperLines(BaseModel):
     lines: dict[str, float]
-    #: The score on the grade scale; None without a percentage or a boundary.
+    #: The score on the grade scale; None when a boundary is missing.
     position: float | None
 
 
 class Trend(BaseModel):
+    #: By ``sitting_id``.
     points: dict[str, PaperLines]
     #: Only for papers of one component — Paper 4 of one syllabus, say. Two
     #: components' scores are not one series to test.
@@ -111,37 +112,32 @@ class GradeLines:
                 out[paper_id] = lines_for(sessions[gt_id][component])
         return out
 
-    def for_records(self, records: Iterable[PaperRecord]) -> dict[str, PaperLines]:
-        """The chart's points: every paper whose lines are known, with its
-        score placed among them."""
-        records = list(records)
-        known = self.for_papers(r.paper_id for r in records)
-        return {
-            r.paper_id: PaperLines(
-                lines=known[r.paper_id],
-                position=None
-                if r.percentage is None
-                else position(r.percentage, known[r.paper_id]),
-            )
-            for r in records
-            if r.paper_id in known
-        }
+    def trend(self, sittings: Iterable[Sitting]) -> Trend:
+        """A point for every sitting of a paper whose lines are known, and
+        whether the later papers sit higher than the earlier ones, in the
+        order they were done.
 
-    def trend(self, records: Iterable[PaperRecord]) -> Trend:
-        """The chart's points, and whether the later papers sit higher than
-        the earlier ones, in the order they were scored."""
-        records = list(records)
-        points = self.for_records(records)
-        components = {_component(r.paper_id) for r in records}
-        # An undated row has no place in the order, so it is left out of the
-        # test; it is still a point on the chart.
-        dated = sorted(
-            ((r.timestamp, r.paper_id) for r in records if r.timestamp is not None),
-        )
+        A paper done again is a point of its own, but only its first sitting
+        is tested: a second score on the same questions is partly memory.
+        """
+        sittings = sorted(sittings, key=lambda s: s.done_at)
+        known = self.for_papers(s.source for s in sittings)
+        points = {
+            s.sitting_id: PaperLines(
+                lines=known[s.source],
+                position=position(s.percentage, known[s.source]),
+            )
+            for s in sittings
+            if s.source in known
+        }
+        components = {_component(s.source) for s in sittings}
+        first: dict[str, Sitting] = {}
+        for s in sittings:
+            first.setdefault(s.source, s)
         positions = [
             p.position
-            for _, paper_id in dated
-            if (p := points.get(paper_id)) and p.position is not None
+            for s in first.values()
+            if (p := points.get(s.sitting_id)) and p.position is not None
         ]
         return Trend(
             points=points,

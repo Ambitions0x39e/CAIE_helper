@@ -72,7 +72,7 @@ class _FakeStore:
 
     def __init__(self, paper_ids: list[str]) -> None:
         self._records = [
-            PaperRecord(paper_id=pid, status="Pending") for pid in paper_ids
+            PaperRecord(paper_id=pid) for pid in paper_ids
         ]
 
     def load_all(self) -> list[PaperRecord]:

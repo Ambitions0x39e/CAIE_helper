@@ -405,7 +405,6 @@ def test_an_empty_directory_is_left_alone(tmp_path: Path) -> None:
     assert list(tmp_path.iterdir()) == []
 
 
-@pytest.mark.xfail(strict=True, reason="PaperRecord 还带 status")
 def test_a_fresh_install_is_left_alone(tmp_path: Path) -> None:
     CSVStore(tmp_path / "data.csv")
     assert migrate(tmp_path) is False

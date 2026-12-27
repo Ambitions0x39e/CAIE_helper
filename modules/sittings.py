@@ -35,6 +35,14 @@ class Book:
     mistakes: MistakeStore
 
 
+def tidy_paper_id(typed: str) -> str:
+    """The question paper id *typed* spells, or a ``ValueError``."""
+    paper_id = typed.strip().lower()
+    if not re.fullmatch(r"\d{4}_[msw]\d{2}_qp_\d{1,2}", paper_id, re.ASCII):
+        raise ValueError(f"不是卷号: {paper_id!r}")
+    return paper_id
+
+
 class ScoreEntry(BaseModel):
     """A total typed in for a whole paper."""
 
@@ -47,18 +55,12 @@ class ScoreEntry(BaseModel):
     @field_validator("paper_id")
     @classmethod
     def paper_id_is_one(cls, v: str) -> str:
-        v = v.strip().lower()
-        if not re.fullmatch(r"\d{4}_[msw]\d{2}_qp_\d{1,2}", v, re.ASCII):
-            raise ValueError(f"不是卷号: {v!r}")
-        return v
+        return tidy_paper_id(v)
 
     @model_validator(mode="after")
     def raw_must_not_exceed_total(self) -> Self:
         if self.score_raw > self.score_total:
-            raise ValueError(
-                f"score_raw ({self.score_raw}) cannot exceed "
-                f"score_total ({self.score_total})"
-            )
+            raise ValueError(f"得分 {self.score_raw} 超过满分 {self.score_total}")
         return self
 
 

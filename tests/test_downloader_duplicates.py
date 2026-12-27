@@ -94,7 +94,7 @@ class _Response:
 class _Store:
     def __init__(self, registered: list[str]) -> None:
         self.registered = [
-            PaperRecord(paper_id=paper_id, status="Pending") for paper_id in registered
+            PaperRecord(paper_id=paper_id) for paper_id in registered
         ]
         self.appended: list[PaperRecord] = []
 

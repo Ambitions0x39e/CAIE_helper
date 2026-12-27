@@ -146,7 +146,6 @@ def test_registers_the_qp_ms_record(
     assert len(store.appended) == 1
     record = store.appended[0]
     assert record.paper_id == _QP
-    assert record.status == "Pending"
     assert record.qp_path == str(tmp_path / f"{_QP}.pdf")
     assert record.ms_path == str(tmp_path / f"{_MS}.pdf")
 

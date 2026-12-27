@@ -42,5 +42,16 @@ def test_validation_error_is_the_validators_message() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("exc", "said"),
+    [
+        (PermissionError(13, "Permission denied", "a.csv"), "没有权限访问 a.csv"),
+        (OSError(22, "Invalid argument", "a.csv"), "读写不了 a.csv：Invalid argument"),
+    ],
+)
+def test_a_file_error_names_the_file(exc: OSError, said: str) -> None:
+    assert describe(exc) == said
+
+
 def test_unknown_exception_passes_through() -> None:
     assert describe(RuntimeError("boom")) == "boom"

@@ -201,22 +201,21 @@ class TestSheetFromExport:
 def test_a_handed_back_practice_set_is_graded_and_confirmed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Graded against the snapshot, filed under each question's own paper,
-    no paper's score row touched, and the record marked graded — after which
-    its answers are on offer."""
+    """Graded against the snapshot, filed under each question's own paper and
+    recorded as one sitting of the export — after which its answers are on
+    offer."""
     from app_web.api import Api
     from core.settings import GraderConfig
-    from core.storage import AttemptStore, ExportStore, MistakeStore
+    from core.storage import AttemptStore, ExportStore, MistakeStore, SittingStore
     from modules.marking import sheet
 
     api = Api()
     api._mistakes = MistakeStore(tmp_path / "mistakes.csv")
     api._attempts = AttemptStore(tmp_path / "attempts.csv")
+    api._sittings = SittingStore(tmp_path / "sittings.csv")
     api._exports = ExportStore(tmp_path / "exports")
     api._exports.write(_manifest(), _blank(tmp_path))
     api._refresh_notes_later = lambda *_: None  # type: ignore[method-assign]
-    submitted: list[object] = []
-    api.submit_score = lambda *a: submitted.append(a) or {"success": True}  # type: ignore[method-assign]
     events: list[dict[str, object]] = []
     saved: list[str] = []
     asked: list[tuple[str, str]] = []
@@ -243,7 +242,7 @@ def test_a_handed_back_practice_set_is_graded_and_confirmed(
     )
 
     blank = _write(tmp_path, api._exports.blank_pdf(_ID), "handed.pdf")
-    assert api.export_answers(_ID)["success"] is False      # not graded yet
+    assert api.export_answers(_ID) == {"success": False, "error": "批改后才有答案"}
     assert api.start_handback(_ID, blank) == {"success": True}
 
     announced = next(e for e in events if e["type"] == "sheet")
@@ -259,15 +258,60 @@ def test_a_handed_back_practice_set_is_graded_and_confirmed(
 
     assert out["success"] is True
     assert (out["score"], out["max_score"]) == (2 + 5 + 3 + 5, 18)
-    assert submitted == []
+    [sitting] = api.sittings()
+    assert sitting["sitting_id"] == out["sitting_id"]
+    assert (sitting["kind"], sitting["source"], sitting["title"]) == (
+        "practice", _ID, "9231 P3 · 3.6",
+    )
+    assert (sitting["score_raw"], sitting["score_total"]) == (15, 18)
+    assert (sitting["partial"], sitting["answer_path"]) == (False, blank)
     rows = api._attempts.load_all()
     assert {(r.paper_id, r.question_id) for r in rows} == {
         (_P1, "Q6a"), (_P1, "Q6b"), (_P2, "Q6a"), (_P2, "Q6b"),
     }
     assert {r.topic_name for r in rows} == {"Momentum"}
-    assert api._exports.read(_ID).graded_at is not None
+    assert {r.sitting_id for r in rows} == {sitting["sitting_id"]}
+    [record] = api.exports()
+    assert "graded_at" not in record and "papers" not in record
     assert api.export_answers(_ID)["success"] is True
     assert saved == [f"{_ID}-answers.pdf"]
+
+
+def test_a_page_left_out_of_the_handback_makes_it_partial(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Compared with the snapshot, not with what came back."""
+    from app_web.api import Api
+    from core.settings import GraderConfig
+    from core.storage import AttemptStore, ExportStore, MistakeStore, SittingStore
+    from modules.marking.grader import QuestionResult
+    from modules.marking.sheet import GradeOutcome
+
+    api = Api()
+    api._mistakes = MistakeStore(tmp_path / "mistakes.csv")
+    api._attempts = AttemptStore(tmp_path / "attempts.csv")
+    api._sittings = SittingStore(tmp_path / "sittings.csv")
+    api._exports = ExportStore(tmp_path / "exports")
+    api._exports.write(_manifest(), _blank(tmp_path))
+    api._refresh_notes_later = lambda *_: None  # type: ignore[method-assign]
+    monkeypatch.setattr(GraderConfig, "try_load", lambda: GraderConfig(api_key="k"))
+    monkeypatch.setattr(
+        "app_web.api.start", lambda _n, work: work() or {"success": True},
+    )
+    monkeypatch.setattr("app_web.api.push", lambda _: None)
+    monkeypatch.setattr("app_web.api.grade_sheet", lambda *, sheet, **_: GradeOutcome(
+        results=[
+            QuestionResult(
+                question=i.question_id, paper_id=i.paper_id, marks=[], total=1, max=3,
+            )
+            for i in sheet.items
+        ],
+    ))
+
+    api.start_handback(_ID, _write(tmp_path, _rebuild(_blank(tmp_path), [0, 1])))
+    assert api.confirm_results("")["success"] is True
+
+    assert api.sittings()[0]["missing"] == [f"{_P2}:Q6a", f"{_P2}:Q6b"]
 
 
 def test_a_foreign_paper_is_named(

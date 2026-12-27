@@ -219,7 +219,6 @@ class PaperDownloader:
 
         record = PaperRecord(
             paper_id=request.paper_id,
-            status="Pending",
             qp_path=str(qp_path),
             ms_path=str(ms_path),
         )
@@ -259,9 +258,7 @@ class PaperDownloader:
                 success=False, paper_id=request.paper_id, error=str(exc)
             )
 
-        record = PaperRecord(
-            paper_id=request.paper_id, status="Pending", ms_path=str(ms_path)
-        )
+        record = PaperRecord(paper_id=request.paper_id, ms_path=str(ms_path))
         try:
             self._store.append(record)
         except ValueError as exc:

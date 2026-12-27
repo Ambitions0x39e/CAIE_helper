@@ -31,16 +31,6 @@ def test_a_record_reads_back_as_written(tmp_path: Path) -> None:
     assert path.name == "20261009-153012-practice.cpd"
     assert store.read("20261009-153012-practice") == _manifest()
     assert store.blank_pdf("20261009-153012-practice") == b"%PDF-blank"
-
-
-def test_marking_graded_keeps_the_blank_paper(tmp_path: Path) -> None:
-    store = ExportStore(tmp_path)
-    store.write(_manifest(), b"%PDF-blank")
-
-    store.mark_graded("20261009-153012-practice", _NOW)
-
-    assert store.read("20261009-153012-practice").graded_at == _NOW
-    assert store.blank_pdf("20261009-153012-practice") == b"%PDF-blank"
     assert [p.name for p in tmp_path.iterdir()] == ["20261009-153012-practice.cpd"]
 
 

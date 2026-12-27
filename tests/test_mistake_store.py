@@ -184,12 +184,12 @@ def test_delete_of_an_unknown_paper_raises(store: MistakeStore) -> None:
 
 
 def test_score_above_max_is_rejected() -> None:
-    with pytest.raises(ValidationError, match="cannot exceed"):
+    with pytest.raises(ValidationError, match="超过满分"):
         _record(score=6.0, max_score=5.0)
 
 
 def test_negative_score_is_rejected() -> None:
-    with pytest.raises(ValidationError, match="cannot be negative"):
+    with pytest.raises(ValidationError, match="不能小于 0"):
         _record(score=-1.0)
 
 

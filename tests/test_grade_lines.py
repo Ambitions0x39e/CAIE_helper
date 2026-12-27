@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from core.gt_parser import ComponentThreshold, GTDocument, GTParser
-from core.models import PaperRecord
+from core.models import Sitting
 from modules.downloader import DownloadRequest, DownloadResult
 from modules.grade_lines import GradeLines, lines_for, position
 
@@ -116,13 +116,15 @@ def _no_fetch(request: DownloadRequest) -> DownloadResult:
     return DownloadResult(success=False, paper_id=request.paper_id, error="404")
 
 
-def _record(paper_id: str, raw: float, day: int) -> PaperRecord:
-    return PaperRecord(
-        paper_id=paper_id,
-        status="Completed",
+def _sitting(paper_id: str, raw: float, day: int) -> Sitting:
+    return Sitting(
+        sitting_id=f"{paper_id}@{day}",
+        kind="paper",
+        source=paper_id,
+        title=paper_id,
+        done_at=datetime.datetime(2026, 4, day, tzinfo=datetime.UTC),
         score_raw=raw,
         score_total=50.0,
-        timestamp=datetime.datetime(2026, 4, day, tzinfo=datetime.UTC),
     )
 
 
@@ -133,20 +135,49 @@ def test_one_components_trend_is_tested_in_the_order_it_was_scored(
     for s in sessions:
         (tmp_path / f"9709_{s}_gt.pdf").write_bytes(b"%PDF")
     # Listed newest first; the test must still see a climb.
-    records = [
-        _record(f"9709_{s}_qp_42", 49.0 - i, day=10 - i) for i, s in enumerate(sessions)
+    sittings = [
+        _sitting(f"9709_{s}_qp_42", 49.0 - i, day=10 - i)
+        for i, s in enumerate(sessions)
     ]
-    trend = GradeLines(_no_fetch, tmp_path, tmp_path / "cache").trend(records)
-    assert len(trend.points) == 8
+    trend = GradeLines(_no_fetch, tmp_path, tmp_path / "cache").trend(sittings)
+    assert set(trend.points) == {s.sitting_id for s in sittings}
     assert trend.progress is not None
     assert trend.progress.improved
+
+
+def test_a_repeated_paper_is_two_points_and_one_test_value(
+    tmp_path: Path, parsed: list[Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for s in ("s24", "s25"):
+        (tmp_path / f"9709_{s}_gt.pdf").write_bytes(b"%PDF")
+    tested: list[list[float]] = []
+    monkeypatch.setattr("modules.grade_lines.progress", tested.append)
+    again = _sitting("9709_s25_qp_42", 50.0, day=9)
+    first = _sitting("9709_s25_qp_42", 25.0, day=2)
+    other = _sitting("9709_s24_qp_42", 32.0, day=5)
+
+    trend = GradeLines(_no_fetch, tmp_path, tmp_path / "cache").trend(
+        [again, other, first]
+    )
+
+    assert {k: p.position for k, p in trend.points.items()} == {
+        first.sitting_id: 1.0,
+        other.sitting_id: 2.0,
+        again.sitting_id: 5.0,
+    }
+    assert tested == [[1.0, 2.0]]
 
 
 def test_two_components_are_not_tested_as_one_series(
     tmp_path: Path, parsed: list[Path]
 ) -> None:
-    (tmp_path / "9709_s25_gt.pdf").write_bytes(b"%PDF")
-    records = [_record("9709_s25_qp_42", 40.0, day=i + 1) for i in range(6)]
-    records.append(_record("9709_s25_qp_32", 40.0, day=20))
-    trend = GradeLines(_no_fetch, tmp_path, tmp_path / "cache").trend(records)
-    assert trend.progress is None
+    sessions = [f"s{y}" for y in range(18, 26)]
+    for s in sessions:
+        (tmp_path / f"9709_{s}_gt.pdf").write_bytes(b"%PDF")
+    lines = GradeLines(_no_fetch, tmp_path, tmp_path / "cache")
+    sittings = [
+        _sitting(f"9709_{s}_qp_42", 40.0, day=i + 1) for i, s in enumerate(sessions)
+    ]
+    assert lines.trend(sittings).progress is not None
+    sittings.append(_sitting("9709_s25_qp_32", 40.0, day=20))
+    assert lines.trend(sittings).progress is None

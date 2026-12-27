@@ -16,16 +16,27 @@ from __future__ import annotations
 import base64
 import datetime
 import json
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
-from app_web.api import Api, _invalid
-from core.models import ExportedQuestion, ExportManifest, MistakeRecord
-from core.storage import AttemptStore, ExportStore, MistakeStore
+from app_web import main as host
+from app_web.api import Api, _Analysis, _invalid, _Run
+from core.models import ExportedQuestion, ExportManifest, MistakeRecord, PaperType
+from core.storage import (
+    AttemptStore,
+    CSVStore,
+    ExportStore,
+    MistakeStore,
+    SittingStore,
+)
 from modules.marking.grader import QuestionResult
-from modules.marking.sheet import Sheet
+from modules.marking.ms_parser import PaperConfig, QuestionConfig
+from modules.marking.sheet import GradeOutcome, Sheet
+from modules.sittings import record_run
 
 
 @pytest.fixture
@@ -34,8 +45,10 @@ def api(tmp_path) -> Api:
     must not append to the real ~/.cie_helper files, nor — on a machine whose
     .env holds grader credentials — call the model from a background thread."""
     a = Api()
+    a._store = CSVStore(tmp_path / "data.csv")
     a._mistakes = MistakeStore(tmp_path / "mistakes.csv")
     a._attempts = AttemptStore(tmp_path / "attempts.csv")
+    a._sittings = SittingStore(tmp_path / "sittings.csv")
     a._exports = ExportStore(tmp_path / "exports")
     a._refresh_notes_later = lambda *_: None  # type: ignore[method-assign]
     return a
@@ -49,6 +62,61 @@ def test_grading_type_reads_the_mark_scheme_file_name(api: Api) -> None:
 
 def test_ping_round_trips(api: Api) -> None:
     assert api.ping() == "pong"
+
+
+# -- startup -----------------------------------------------------------------
+
+
+@pytest.fixture
+def window(monkeypatch) -> dict[str, object]:
+    """``main()`` with the window not opened: what it would have shown."""
+    shown: dict[str, object] = {}
+    monkeypatch.setattr(host, "prune_legacy_macos_app", lambda: None)
+    monkeypatch.setattr(host, "_entry", lambda: "index.html")
+    monkeypatch.setattr(host.sys, "platform", "win32")
+    monkeypatch.setattr(
+        host.webview, "create_window", lambda _title, **kw: shown.update(kw),
+    )
+    monkeypatch.setattr(host.webview, "start", lambda **_: None)
+    return shown
+
+
+def test_the_data_is_migrated_before_any_store_is_made(window, monkeypatch) -> None:
+    order: list[object] = []
+    monkeypatch.setattr(host, "migrate", order.append)
+    monkeypatch.setattr(host, "Api", lambda: order.append("api") or "the api")
+
+    host.main()
+
+    assert order == [host.app_settings.base_dir, "api"]
+    assert (window["url"], window["js_api"]) == ("index.html", "the api")
+    assert window.get("html") is None
+
+
+@pytest.mark.parametrize(
+    ("exc", "said"),
+    [
+        (ValueError("data.csv 第 1 条 <b>：得分\n第二行"),
+         "data.csv 第 1 条 &lt;b&gt;：得分\n第二行"),
+        (PermissionError(13, "Permission denied", "data.csv"),
+         "没有权限访问 data.csv"),
+        (NotImplementedError("bad zip"), "bad zip"),
+    ],
+)
+def test_data_that_cannot_be_migrated_is_shown_and_left_alone(
+    window, monkeypatch, caplog, exc: Exception, said: str,
+) -> None:
+    def refuse(_base: Path) -> bool:
+        raise exc
+
+    monkeypatch.setattr(host, "migrate", refuse)
+    monkeypatch.setattr(host, "Api", lambda: pytest.fail("a store was created"))
+
+    host.main()
+
+    assert said in window["html"]
+    assert window.get("url") is None and window.get("js_api") is None
+    assert caplog.records[-1].exc_info[1] is exc
 
 
 # -- update ------------------------------------------------------------------
@@ -166,6 +234,11 @@ def test_invalid_unwraps_the_validators_own_message() -> None:
     assert _invalid(caught.value)["error"].startswith("卷号 'nonsense' 格式不对")
 
 
+def test_a_sitting_that_is_not_there_is_said_in_words() -> None:
+    exc = KeyError("sitting_id 'x' not found in store")
+    assert _invalid(exc) == {"success": False, "error": "找不到这次作答"}
+
+
 # -- serializability ---------------------------------------------------------
 
 
@@ -257,17 +330,329 @@ _PAPER = "9701_s25_qp_22"
 
 def _graded_run(api: Api) -> None:
     """Three questions, all tagged 7 by the model: two lost marks, one full."""
-    api._sheet = Sheet(kind="paper", pdf_path="answers.pdf", items=[])
-    api._results = [
-        QuestionResult(question="1", marks=[], total=0, max=2, topic="7",
-                       error_type="slip", paper_id=_PAPER),
-        QuestionResult(question="2", marks=[], total=1, max=2, topic="7",
-                       error_type="concept", paper_id=_PAPER),
-        QuestionResult(question="3", marks=[], total=2, max=2, topic="7",
-                       paper_id=_PAPER),
+    topics = {"7": "Equilibria", "8": "Kinetics"}
+    api._run = _Run(
+        sheet=Sheet(kind="paper", pdf_path="answers.pdf", items=[]),
+        paper_configs={},
+        topics_of=lambda _: topics,
+        title="",
+        expected=[(_PAPER, q) for q in ("1", "2", "3")],
+        results=[
+            QuestionResult(question="1", marks=[], total=0, max=2, topic="7",
+                           error_type="slip", paper_id=_PAPER),
+            QuestionResult(question="2", marks=[], total=1, max=2, topic="7",
+                           error_type="concept", paper_id=_PAPER),
+            QuestionResult(question="3", marks=[], total=2, max=2, topic="7",
+                           paper_id=_PAPER),
+        ],
+    )
+    api.topics_for = lambda _: topics  # type: ignore[method-assign]
+
+
+def _config(paper_id: str, answers: dict[str, str]) -> PaperConfig:
+    return PaperConfig(
+        paper_id=paper_id, total_marks=len(answers),
+        questions={
+            q: QuestionConfig(max_marks=1, mark_scheme=a) for q, a in answers.items()
+        },
+    )
+
+
+def _locked(*_: object) -> None:
+    raise PermissionError(13, "Permission denied", "attempts.csv")
+
+
+def test_confirming_twice_is_one_sitting(api: Api) -> None:
+    _graded_run(api)
+    a = api.confirm_results(_PAPER)
+    b = api.confirm_results(_PAPER, overrides={f"{_PAPER}:1": 2})
+    assert a["sitting_id"] == b["sitting_id"]
+    [sitting] = api.sittings()
+    assert (sitting["source"], sitting["title"]) == (_PAPER, _PAPER)
+    assert (sitting["score_raw"], sitting["score_total"]) == (5, 6)
+    assert sitting["answer_path"] == "answers.pdf"
+    json.dumps(sitting)
+
+
+def test_two_clicks_at_once_are_one_sitting(api: Api, monkeypatch) -> None:
+    def slow(*args, **kwargs):
+        time.sleep(0.05)  # long enough for the second click to land inside
+        return record_run(*args, **kwargs)
+
+    monkeypatch.setattr("app_web.api.record_run", slow)
+    _graded_run(api)
+    with ThreadPoolExecutor(2) as pool:
+        a, b = pool.map(lambda _: api.confirm_results(_PAPER), range(2))
+    assert a["sitting_id"] == b["sitting_id"]
+    assert len(api.sittings()) == 1 and len(api._attempts.load_all()) == 3
+
+
+def test_scores_recorded_at_once_are_all_kept(api: Api) -> None:
+    """The bridge calls each method on a thread of its own, and every one of
+    these rewrites the same files."""
+    _graded_run(api)
+
+    def record(n: int) -> None:
+        if n == 0:
+            api.confirm_results(_PAPER)
+        else:
+            api.record_score("9702_s25_qp_21", n, 60, "2026-10-01")
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(record, range(12)))
+    assert len(api.sittings()) == 12
+
+
+def test_a_run_started_meanwhile_is_not_the_one_recorded(
+    api: Api, monkeypatch,
+) -> None:
+    """The next run replaces ``_run`` while the last is still being saved."""
+    _graded_run(api)
+    old = api._run
+    new = _Run(
+        sheet=Sheet(kind="paper", pdf_path="next.pdf", items=[]), paper_configs={},
+        topics_of=lambda _: None, title="", expected=[],
+    )
+    save = api._attempts.save_all
+
+    def replaced(rows) -> None:
+        api._run = new
+        save(rows)
+
+    monkeypatch.setattr(api._attempts, "save_all", replaced)
+    out = api.confirm_results(_PAPER)
+
+    assert out["success"] is True
+    assert (old.sitting_id, new.sitting_id) == (out["sitting_id"], None)
+    assert api.sittings()[0]["answer_path"] == "answers.pdf"
+    assert api.confirm_results(_PAPER) == {
+        "success": False, "error": "没有可确认的批改结果",
+    }
+
+
+@pytest.mark.parametrize(
+    ("score", "said"),
+    [(5, "1 得分 5.0 超过满分 2.0"), (-1, "分数不能小于 0"), (None, "分数不是数字")],
+)
+def test_a_score_above_the_maximum_writes_nothing(
+    api: Api, score: float, said: str,
+) -> None:
+    _graded_run(api)
+    out = api.confirm_results(_PAPER, overrides={f"{_PAPER}:1": score})
+    assert out == {"success": False, "error": said}
+    assert api.sittings() == [] == api._attempts.load_all() == api._mistakes.load_all()
+
+
+@pytest.mark.parametrize("typed", ["", "9701/22/M/J/25"])
+def test_a_run_is_recorded_only_under_a_paper_id(api: Api, typed: str) -> None:
+    _graded_run(api)
+    out = api.confirm_results(typed)
+    assert out["success"] is False and "不是卷号" in out["error"]
+    assert api.sittings() == []
+
+
+def test_a_failed_question_makes_the_sitting_partial(api: Api) -> None:
+    _graded_run(api)
+    api._run.results.pop()
+    api.confirm_results(_PAPER)
+    assert api.sittings()[0]["missing"] == [f"{_PAPER}:3"]
+
+
+def test_parsing_another_paper_does_not_change_the_run(api: Api) -> None:
+    _graded_run(api)
+    api._analysis = _Analysis(
+        _config("9702/42/O/N/24", {"Q1": "x", "Q9": "y"}), None,
+        PaperType.PHYSICS, "other.pdf",
+    )
+    api.confirm_results(_PAPER)
+    assert api.sittings()[0]["source"] == _PAPER
+    assert api.sittings()[0]["partial"] is False
+
+
+def test_a_save_cut_short_is_finished_by_the_next_click(
+    api: Api, monkeypatch,
+) -> None:
+    """The sitting is on file by the time the rows turn out to be locked."""
+    _graded_run(api)
+    with monkeypatch.context() as patched:
+        patched.setattr(api._attempts, "save_all", _locked)
+        out = api.confirm_results(_PAPER)
+    assert out == {
+        "success": False, "error": "保存失败：没有权限访问 attempts.csv",
+    }
+    assert api.confirm_results(_PAPER)["success"] is True
+    assert len(api.sittings()) == 1
+    assert {a.sitting_id for a in api._attempts.load_all()} == {
+        api.sittings()[0]["sitting_id"],
+    }
+
+
+def test_an_unreadable_table_is_a_result(api: Api, tmp_path) -> None:
+    _graded_run(api)
+    (tmp_path / "mistakes.csv").write_text(
+        "paper_id,question_id,score,max_score,timestamp\n"
+        "9701_s25_qp_22,1,,2,2026-01-01T00:00:00+00:00\n", encoding="utf-8",
+    )
+    out = api.confirm_results(_PAPER)
+    assert out["success"] is False
+    assert "mistakes.csv" in out["error"] and "分数不是数字" in out["error"]
+    assert api.sittings() == []
+
+
+def test_a_note_that_cannot_be_written_does_not_fail_the_run(
+    api: Api, monkeypatch,
+) -> None:
+    def broken(_: object) -> None:
+        raise OSError("locked")
+
+    _graded_run(api)
+    monkeypatch.setattr(api, "_refresh_notes_later", broken)
+    assert api.confirm_results(_PAPER)["success"] is True
+    assert len(api.sittings()) == 1
+
+
+def test_grading_starts_a_run_of_its_own(api: Api, monkeypatch) -> None:
+    """What the mark scheme asks is what the run is measured against, not the
+    questions sent to grade; a second run is a second sitting."""
+    from core.settings import GraderConfig
+
+    monkeypatch.setattr(GraderConfig, "try_load", lambda: GraderConfig(api_key="k"))
+    monkeypatch.setattr("app_web.api.start", lambda _n, work: work())
+    monkeypatch.setattr("app_web.api.push", lambda _: None)
+    monkeypatch.setattr("app_web.api.grade_sheet", lambda *, sheet, **_: GradeOutcome(
+        results=[
+            QuestionResult(question=i.question_id, paper_id=i.paper_id, marks=[],
+                           total=1, max=1)
+            for i in sheet.items
+        ],
+    ))
+    api._analysis = _Analysis(
+        _config("9701/22/M/J/25", {"Q1": "x", "Q2": "y"}), None,
+        PaperType.PHYSICS, "answers.pdf",
+    )
+    for _ in range(2):
+        api.start_grading(["Q1"])
+        api.confirm_results("9701_s25_qp_23")
+
+    assert [(s["source"], s["missing"]) for s in api.sittings()] == [
+        ("9701_s25_qp_23", ["9701_s25_qp_23:Q2"]),
+    ] * 2
+
+
+# -- typed scores ------------------------------------------------------------
+
+
+def test_a_typed_score_needs_no_paper_in_the_library(api: Api) -> None:
+    out = api.record_score("9702_S25_QP_21", 45, 60, "2026-10-01")
+    s = api.sittings()[0]
+    assert out == {"success": True, "sitting_id": s["sitting_id"]}
+    assert (s["source"], s["percentage"], s["done_at"][:10]) == (
+        "9702_s25_qp_21", 75.0, "2026-10-01",
+    )
+    assert api.papers() == []
+
+
+@pytest.mark.parametrize(
+    ("args", "said"),
+    [
+        (("9702_s25_qp_21", 61, 60, "2026-10-01"), "得分 61.0 超过满分 60.0"),
+        (("9702_s25_qp_21", None, 60, "2026-10-01"), "得分不是数字"),
+        (("9702", 45, 60, "2026-10-01"), "不是卷号: '9702'"),
+        (("9702_s25_qp_21", 45, 60, "abc"), "日期不对：abc"),
+        (("9702_s25_qp_21", 45, 60, ""), "日期不对："),
+        (("9702_s25_qp_21", 45, 60, "0001-01-01"), "日期不对：0001-01-01"),
+    ],
+)
+def test_a_bad_score_or_day_is_a_result(api: Api, args: tuple, said: str) -> None:
+    assert api.record_score(*args) == {"success": False, "error": said}
+    assert api.sittings() == []
+
+
+def test_sittings_come_newest_first(api: Api) -> None:
+    for day in ("2026-10-02", "2026-10-03", "2026-10-01"):
+        api.record_score("9702_s25_qp_21", 45, 60, day)
+    assert [s["done_at"][:10] for s in api.sittings()] == [
+        "2026-10-03", "2026-10-02", "2026-10-01",
     ]
-    api.submit_score = lambda *_: {"success": True}  # type: ignore[method-assign]
-    api.topics_for = lambda _: {"7": "Equilibria", "8": "Kinetics"}  # type: ignore[method-assign]
+
+
+def test_the_trend_is_keyed_by_sitting(api: Api, monkeypatch) -> None:
+    monkeypatch.setattr(
+        api._grade_lines, "for_papers",
+        lambda ids: {i: {"A*": 88.0, "A": 76.0, "B": 64.0, "C": 50.0} for i in ids},
+    )
+    ids = [
+        api.record_score("9702_s25_qp_21", raw, 50, "2026-10-01")["sitting_id"]
+        for raw in (25, 38, 50)
+    ]
+    out = api.trend(ids[:2])
+    assert {k: p["position"] for k, p in out["points"].items()} == {
+        ids[0]: 1.0, ids[1]: 3.0,
+    }
+    json.dumps(out)
+
+
+# -- MCQ ---------------------------------------------------------------------
+
+
+_KEY = {"Q1": "A", "Q2": "B"}
+
+
+@pytest.fixture
+def mcq(api: Api, monkeypatch) -> Api:
+    """An MCQ paper parsed, its jobs run inline and every tick read as A."""
+    from core.settings import GraderConfig
+
+    monkeypatch.setattr(GraderConfig, "try_load", lambda: GraderConfig(api_key="k"))
+    monkeypatch.setattr("app_web.api.start", lambda _n, work: work())
+    monkeypatch.setattr("app_web.api.push", lambda _: None)
+    monkeypatch.setattr(
+        "app_web.api.detect_student_answers",
+        lambda *_a, **_k: ({"Q1": "A", "Q2": "A"}, []),
+    )
+    monkeypatch.setattr(api, "_parse_ms", lambda *_: _config("9702/11/M/J/25", _KEY))
+    api.start_analysis("ms.pdf", "mcq")
+    return api
+
+
+def test_an_mcq_paper_confirmed_twice_is_one_sitting(mcq: Api) -> None:
+    mcq.start_mcq_detection("ticked.pdf")
+    a = mcq.confirm_mcq("9702_s25_qp_11")
+    b = mcq.confirm_mcq("9702_s25_qp_11", {"Q2": "B"})
+
+    assert a["sitting_id"] == b["sitting_id"]
+    assert (a["score"], b["score"], b["total"]) == (1, 2, 2)
+    [sitting] = mcq.sittings()
+    assert (sitting["score_raw"], sitting["answer_path"]) == (2, "ticked.pdf")
+    assert mcq._attempts.load_all() == []
+
+
+def test_another_answer_paper_or_mark_scheme_is_another_sitting(mcq: Api) -> None:
+    mcq.start_mcq_detection("first.pdf")
+    mcq.confirm_mcq("9702_s25_qp_11")
+    mcq.start_mcq_detection("second.pdf")
+    mcq.confirm_mcq("9702_s25_qp_11")
+    mcq.start_analysis("ms.pdf", "mcq")
+    mcq.start_mcq_detection("second.pdf")
+    mcq.confirm_mcq("9702_s25_qp_11")
+    assert len(mcq.sittings()) == 3
+
+
+def test_the_last_papers_ticks_do_not_score_this_one(mcq: Api) -> None:
+    mcq.start_mcq_detection("ticked.pdf")
+    mcq.start_analysis("ms.pdf", "mcq")
+    assert mcq.score_mcq()["score"] == 0
+    assert mcq.confirm_mcq("9702_s25_qp_11") == {
+        "success": False, "error": "还没有识别答案",
+    }
+    assert mcq.sittings() == []
+
+
+def test_an_mcq_score_that_cannot_be_recorded_is_a_result(mcq: Api) -> None:
+    mcq.start_mcq_detection("ticked.pdf")
+    out = mcq.confirm_mcq("9702/11")
+    assert out == {"success": False, "error": "不是卷号: '9702/11'"}
+    assert mcq.sittings() == []
 
 
 def test_a_topic_picked_on_the_results_page_is_what_both_rows_are_filed_under(
@@ -340,6 +725,7 @@ def test_a_confirmed_run_rewrites_its_components_note(
     a = Api()
     a._mistakes = MistakeStore(tmp_path / "mistakes.csv")
     a._attempts = AttemptStore(tmp_path / "attempts.csv")
+    a._sittings = SittingStore(tmp_path / "sittings.csv")
     _graded_run(a)
     monkeypatch.setattr(
         "app_web.api.GraderConfig.try_load", lambda: GraderConfig(api_key="k"),
@@ -523,14 +909,13 @@ def test_a_whole_paper_is_recorded_under_the_id_confirmed_on_the_page(
     """Overrides are keyed by the paper the question was graded under; the
     rows then go to the id the student typed."""
     _graded_run(api)
-    submitted: list[tuple[str, float, float]] = []
-    api.submit_score = lambda pid, score, total: (  # type: ignore[method-assign]
-        submitted.append((pid, score, total)) or {"success": True}
-    )
 
     out = api.confirm_results("9701_w25_qp_22", overrides={f"{_PAPER}:1": 2})
 
-    assert submitted == [("9701_w25_qp_22", 5.0, 6.0)]
+    [sitting] = api.sittings()
+    assert (sitting["source"], sitting["score_raw"], sitting["partial"]) == (
+        "9701_w25_qp_22", 5.0, False,
+    )
     assert (out["score"], out["max_score"]) == (5.0, 6.0)
     assert {a.paper_id for a in api._attempts.load_all()} == {"9701_w25_qp_22"}
     assert [m.question_id for m in api._mistakes.load_all()] == ["2"]
@@ -559,7 +944,7 @@ def stored_paper(api: Api, tmp_path):
     api._store = CSVStore(csv_path=tmp_path / "data.csv")
     api._manager = PaperManager(api._store)
     record = PaperRecord(
-        paper_id="9709_s24_qp_12", status="Pending", qp_path=str(qp), ms_path=str(ms),
+        paper_id="9709_s24_qp_12", qp_path=str(qp), ms_path=str(ms),
     )
     api._store.save_all([record])
     return record

@@ -22,6 +22,16 @@ _OPENAI_STATUS: dict[int, str] = {
 }
 
 
+#: Pydantic's own checks on a score, which would otherwise read in English.
+_SCORE_FIELDS = {"score_raw": "得分", "score_total": "满分"}
+_NUMBER_ERRORS = {
+    "greater_than": "要大于 0",
+    "greater_than_equal": "不能小于 0",
+    "finite_number": "不是数字",
+    "float_type": "不是数字",
+}
+
+
 def _where(exc: requests.RequestException) -> str:
     """`` host `` padded for the sentence it sits in, or 服务器 if unknown."""
     host = urlparse(getattr(exc.request, "url", None) or "").hostname
@@ -34,6 +44,9 @@ def describe(exc: BaseException) -> str:
         # ctx.error is a custom validator's own message, without Pydantic's
         # "Value error, " prefix.
         first = exc.errors()[0]
+        field = _SCORE_FIELDS.get(str(first["loc"][-1])) if first["loc"] else None
+        if field and first["type"] in _NUMBER_ERRORS:
+            return field + _NUMBER_ERRORS[first["type"]]
         return str((first.get("ctx") or {}).get("error") or first["msg"])
     if isinstance(exc, requests.Timeout):
         return f"连接{_where(exc)}超时，稍后再试"
@@ -61,4 +74,6 @@ def describe(exc: BaseException) -> str:
         return f"没有权限访问 {exc.filename}"
     if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
         return "磁盘空间不够"
+    if isinstance(exc, OSError) and exc.filename:
+        return f"读写不了 {exc.filename}：{exc.strerror}"
     return str(exc) or type(exc).__name__

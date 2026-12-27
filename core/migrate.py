@@ -141,9 +141,9 @@ def _load[T](path: Path, convert: Callable[[_Row], T]) -> list[T]:
     for n, row in enumerate(rows, 1):
         try:
             records.append(convert(row))
-        # Not only ValueError: a blank mark is a TypeError from its validator,
-        # and a date outside the platform's range an OSError or OverflowError.
-        except (ValueError, TypeError, OSError, OverflowError) as exc:
+        # Not only ValueError: a date outside the platform's range is an
+        # OSError or OverflowError.
+        except (ValueError, OSError, OverflowError) as exc:
             where = f"{_cell(row, 'paper_id')} {_cell(row, 'question_id')}".strip()
             errors.append(f"{path.name} 第 {n} 条 {where}：{_reason(exc)}")
     if errors:

@@ -9,6 +9,7 @@ browser tab.
 """
 from __future__ import annotations
 
+import html
 import logging
 import os
 import shutil
@@ -19,8 +20,12 @@ from typing import Any
 import webview
 
 from app_web.api import Api
+from core.errors import describe
+from core.migrate import migrate
 from core.settings import app_settings
 from modules.updater import prune_legacy_macos_app
+
+_log = logging.getLogger("cie_helper.main")
 
 #: Painted before the webview has anything to show. Without it the window comes
 #: up white and flashes on every launch.
@@ -185,6 +190,25 @@ if sys.platform == "darwin":
         AppHelper.callAfter(install)
 
 
+def _content() -> dict[str, Any]:
+    """What the window shows: the app, or why its data could not be migrated.
+
+    ``Api`` is not even created then. Its stores write an empty file where
+    one is missing, and the data has to stay as it is for the next try.
+    """
+    try:
+        migrate(app_settings.base_dir)
+    except Exception as exc:
+        _log.exception("migration failed")
+        return {
+            "html": f'<!doctype html><meta charset="utf-8">'
+            f'<body style="margin:32px;background:{_BACKGROUND}">'
+            f'<pre style="font:14px/1.6 system-ui;white-space:pre-wrap">'
+            f"{html.escape(describe(exc))}</pre>",
+        }
+    return {"url": _entry(), "js_api": Api()}
+
+
 def main() -> None:
     prune_legacy_macos_app()
     debug = os.environ.get("CIE_DEBUG") == "1"
@@ -198,8 +222,7 @@ def main() -> None:
     logging.getLogger("cie_helper").setLevel(logging.DEBUG if debug else logging.INFO)
     window = webview.create_window(
         "CIE Helper",
-        _entry(),
-        js_api=Api(),
+        **_content(),
         # Logical pixels, not device ones, and they size the outer frame:
         # measured at 144 dpi, width=1100 came out 1650 px wide. So this is
         # 16:9, and on a 150% display it opens at exactly 1920x1080.

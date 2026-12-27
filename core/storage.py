@@ -11,8 +11,9 @@ from contextlib import contextmanager
 from pathlib import Path, PureWindowsPath
 from typing import IO, Any
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
+from core.errors import describe
 from core.models import (
     AttemptRecord,
     ExportManifest,
@@ -22,18 +23,8 @@ from core.models import (
 )
 from core.settings import app_settings
 
-# Canonical column order that matches PaperRecord fields + computed percentage
-_COLUMNS: list[str] = [
-    "paper_id",
-    "status",
-    "qp_path",
-    "ms_path",
-    "score_raw",
-    "score_total",
-    "percentage",
-    "sent_to_gn",
-    "timestamp",
-]
+# Canonical column order that matches PaperRecord fields
+_COLUMNS: list[str] = ["paper_id", "qp_path", "ms_path", "sent_to_gn"]
 
 
 # ---------------------------------------------------------------------------
@@ -113,23 +104,26 @@ def _load_validated[T: BaseModel](
     model: type[T],
     to_dict: Callable[[Mapping[str, str | None]], dict[str, object]],
 ) -> list[T]:
-    """Read every row of *path* into *model*, or raise naming every bad row.
-
-    All validation errors at once rather than silently dropping rows — same
-    contract as ``CSVStore.load_all``.
+    """Read every row of *path* into *model*, or raise a ``ValueError`` naming
+    the file and every bad row — all at once rather than silently dropping
+    any. The message reaches the page when a score cannot be saved.
     """
+    try:
+        with _reading(path) as fh:
+            rows = list(csv.DictReader(fh))
+    except (UnicodeDecodeError, csv.Error) as exc:
+        raise ValueError(f"{path.name} 读不出来：{exc}") from exc
     records: list[T] = []
     errors: list[str] = []
-    with _reading(path) as fh:
-        for idx, row in enumerate(csv.DictReader(fh)):
-            try:
-                records.append(model.model_validate(to_dict(row), strict=False))
-            except ValidationError as exc:
-                errors.append(f"Row {idx}: {exc.error_count()} error(s) — {exc}")
+    for n, row in enumerate(rows, 1):
+        try:
+            records.append(model.model_validate(to_dict(row), strict=False))
+        # ValidationError, or a date, number or JSON cell that would not parse.
+        except ValueError as exc:
+            errors.append(f"第 {n} 条：{describe(exc)}")
     if errors:
         raise ValueError(
-            f"{path.name} contains {len(errors)} invalid row(s):\n"
-            + "\n".join(errors)
+            f"{path.name} 有 {len(errors)} 条读不出来：\n" + "\n".join(errors)
         )
     return records
 
@@ -147,30 +141,7 @@ class CSVStore:
 
     def load_all(self) -> list[PaperRecord]:
         """Read CSV → validate every row → return list of PaperRecords."""
-        records: list[PaperRecord] = []
-        errors: list[str] = []
-
-        with _reading(self._path) as fh:
-            for idx, row in enumerate(csv.DictReader(fh)):
-                try:
-                    records.append(
-                        PaperRecord.model_validate(
-                            self._row_to_dict(row), strict=False
-                        )
-                    )
-                except ValidationError as exc:
-                    errors.append(
-                        f"Row {idx}: {exc.error_count()} error(s) — {exc}"
-                    )
-
-        if errors:
-            # Surface all validation errors at once rather than silently dropping rows
-            raise ValueError(
-                f"data.csv contains {len(errors)} invalid row(s):\n"
-                + "\n".join(errors)
-            )
-
-        return records
+        return _load_validated(self._path, PaperRecord, self._row_to_dict)
 
     def save_all(self, records: Sequence[PaperRecord]) -> None:
         """Validate and overwrite the entire CSV with the given records."""
@@ -216,13 +187,9 @@ class CSVStore:
         """Convert a raw CSV row (all strings) into types Pydantic can coerce."""
         return {
             "paper_id": _cell(row, "paper_id"),
-            "status": _cell(row, "status"),
             "qp_path": _local_pdf(_cell(row, "qp_path")),
             "ms_path": _local_pdf(_cell(row, "ms_path")),
-            "score_raw": _nullable_float(_cell(row, "score_raw")),
-            "score_total": _nullable_float(_cell(row, "score_total")),
             "sent_to_gn": _cell(row, "sent_to_gn").lower() in {"true", "1", "yes"},
-            "timestamp": _nullable_dt(_cell(row, "timestamp")),
         }
 
     @staticmethod
@@ -230,14 +197,9 @@ class CSVStore:
         """Serialize a PaperRecord to a flat dict of CSV cells."""
         return {
             "paper_id": record.paper_id,
-            "status": record.status,
             "qp_path": record.qp_path,
             "ms_path": record.ms_path,
-            "score_raw": record.score_raw,
-            "score_total": record.score_total,
-            "percentage": record.percentage,
             "sent_to_gn": record.sent_to_gn,
-            "timestamp": record.timestamp.isoformat() if record.timestamp else None,
         }
 
 
@@ -584,10 +546,3 @@ class ExportStore:
             archive.writestr("blank.pdf", blank_pdf)
         os.replace(staged, path)
         return path
-
-    def mark_graded(self, export_id: str, when: datetime.datetime) -> None:
-        manifest = self.read(export_id)
-        self.write(
-            manifest.model_copy(update={"graded_at": when}),
-            self.blank_pdf(export_id),
-        )

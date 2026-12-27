@@ -1,15 +1,9 @@
 from __future__ import annotations
 
 import base64
-import datetime
 from pathlib import Path
 
-from pydantic import (
-    BaseModel,
-    ValidationError,
-    field_validator,
-    model_validator,
-)
+from pydantic import BaseModel, field_validator
 
 from core.errors import describe
 from core.models import PaperRecord
@@ -18,48 +12,6 @@ from core.storage import CSVStore
 # ---------------------------------------------------------------------------
 # Input schemas
 # ---------------------------------------------------------------------------
-
-
-class ScoreUpdate(BaseModel):
-    """Validated input when a user submits scores for a paper."""
-
-    model_config = {"strict": True}
-
-    paper_id: str
-    score_raw: float
-    score_total: float
-
-    @field_validator("paper_id")
-    @classmethod
-    def paper_id_non_empty(cls, v: str) -> str:
-        v = v.strip()
-        if not v:
-            raise ValueError("paper_id cannot be empty")
-        return v
-
-    @field_validator("score_raw", "score_total", mode="before")
-    @classmethod
-    def must_be_non_negative(cls, v: object) -> float:
-        if not isinstance(v, (int, float)):
-            raise TypeError(f"Expected a number, got {type(v).__name__}")
-        if v < 0:
-            raise ValueError("Score values cannot be negative")
-        return float(v)
-
-    @model_validator(mode="after")
-    def raw_must_not_exceed_total(self) -> ScoreUpdate:
-        if self.score_raw > self.score_total:
-            raise ValueError(
-                f"score_raw ({self.score_raw}) cannot exceed "
-                f"score_total ({self.score_total})"
-            )
-        return self
-
-    @model_validator(mode="after")
-    def total_must_be_positive(self) -> ScoreUpdate:
-        if self.score_total <= 0:
-            raise ValueError("score_total must be greater than zero")
-        return self
 
 
 class DeleteRequest(BaseModel):
@@ -82,14 +34,6 @@ class DeleteRequest(BaseModel):
 # ---------------------------------------------------------------------------
 # Result schemas
 # ---------------------------------------------------------------------------
-
-
-class UpdateResult(BaseModel):
-    model_config = {"strict": False}
-
-    success: bool
-    paper_id: str
-    error: str | None = None
 
 
 class DeleteResult(BaseModel):
@@ -116,69 +60,10 @@ class PdfResult(BaseModel):
 
 
 class PaperManager:
-    """
-    Handles all CRUD operations on PaperRecords:
-    - Submitting scores (marks a paper Completed)
-    - Deleting records (optionally removes local PDFs)
-    - Opening PDFs in the system default viewer
-    """
+    """Deletes papers from the library and reads their PDFs for the preview."""
 
     def __init__(self, store: CSVStore | None = None) -> None:
         self._store = store or CSVStore()
-
-    # ------------------------------------------------------------------
-    # Score submission
-    # ------------------------------------------------------------------
-
-    def submit_score(self, update: ScoreUpdate) -> UpdateResult:
-        """
-        Apply score_raw / score_total to the matching record,
-        flip status → 'Completed', and record a timestamp.
-        """
-        try:
-            records = self._store.load_all()
-        except ValueError as exc:
-            return UpdateResult(success=False, paper_id=update.paper_id, error=str(exc))
-
-        target: PaperRecord | None = next(
-            (r for r in records if r.paper_id == update.paper_id), None
-        )
-        if target is None:
-            return UpdateResult(
-                success=False,
-                paper_id=update.paper_id,
-                error=f"库里没有 {update.paper_id}",
-            )
-
-        # model_validate, NOT model_copy(update=...): model_copy skips every
-        # validator, so a score above the paper's total used to be written to
-        # data.csv without complaint — and then load_all(), which *does*
-        # validate, raised on that row forever after, taking the Analytics and
-        # Manage tabs down with it. Re-validating here means an impossible
-        # score can never reach the CSV in the first place.
-        try:
-            updated = PaperRecord.model_validate({
-                **target.model_dump(),
-                "score_raw": update.score_raw,
-                "score_total": update.score_total,
-                "status": "Completed",
-                "timestamp": datetime.datetime.now(tz=datetime.UTC),
-            })
-        except ValidationError as exc:
-            return UpdateResult(
-                success=False,
-                paper_id=update.paper_id,
-                error=describe(exc),
-            )
-
-        try:
-            self._store.update(updated)
-        except (KeyError, ValueError) as exc:
-            return UpdateResult(
-                success=False, paper_id=update.paper_id, error=str(exc)
-            )
-
-        return UpdateResult(success=True, paper_id=update.paper_id)
 
     # ------------------------------------------------------------------
     # Deletion
