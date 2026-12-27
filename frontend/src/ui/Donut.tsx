@@ -1,19 +1,10 @@
 import type { Tally } from '../lib/sittings'
 
 /** Ring thickness as a share of the diameter. */
-const RING = 0.17
+const RING = 0.08
 
-const SLICES = [
-  { key: 'earned', varName: '--ui-ok' },
-  { key: 'lost', varName: '--ui-bad' },
-] as const
-
-/** The tally as a ring, drawn with one stroked circle per slice.
- *
- * `stroke-dasharray` + `stroke-dashoffset` rather than arc paths: the slices
- * are shares of one circumference, so they cannot drift apart the way
- * separately-computed arcs can. An empty tally draws the track only.
- */
+/** The tally as a ring: the share earned, drawn over a full track with one
+ * stroked circle. */
 export function Donut({
   tally,
   size,
@@ -28,16 +19,7 @@ export function Donut({
   const stroke = size * RING
   const r = (size - stroke) / 2
   const circumference = 2 * Math.PI * r
-  const parts = [tally.earned, tally.lost]
-  const total = tally.total || 1
-
-  // Dash lengths and their running starts, computed before the map rather than
-  // accumulated inside it: the offsets are derived from the tally, not from
-  // render order.
-  const dashes = parts.map((p) => (p / total) * circumference)
-  const starts = dashes.map((_, i) =>
-    dashes.slice(0, i).reduce((a, b) => a + b, 0),
-  )
+  const earned = (tally.earned / (tally.total || 1)) * circumference
 
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
@@ -50,21 +32,17 @@ export function Donut({
           stroke="var(--ui-hairline)"
           strokeWidth={stroke}
         />
-        {SLICES.map((slice, i) => (
-          <circle
-            key={slice.key}
-            cx={size / 2}
-            cy={size / 2}
-            r={r}
-            fill="none"
-            stroke={`var(${slice.varName})`}
-            strokeWidth={stroke}
-            strokeDasharray={`${dashes[i]} ${circumference - dashes[i]}`}
-            strokeDashoffset={-starts[i]}
-            // Start at 12 o'clock rather than 3.
-            transform={`rotate(-90 ${size / 2} ${size / 2})`}
-          />
-        ))}
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke="var(--ui-accent)"
+          strokeWidth={stroke}
+          strokeDasharray={`${earned} ${circumference - earned}`}
+          // Start at 12 o'clock rather than 3.
+          transform={`rotate(-90 ${size / 2} ${size / 2})`}
+        />
       </svg>
       {value && (
         <div className="absolute inset-0 flex flex-col items-center justify-center">

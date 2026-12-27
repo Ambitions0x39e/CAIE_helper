@@ -36,6 +36,10 @@
 
   --radius-ui: 7px;
 
+  /* Windows 11's own face, cut for each size it is set at; elsewhere the
+     system's. */
+  --font-sans: "Segoe UI Variable", ui-sans-serif, system-ui, sans-serif;
+
   /* The type scale carries the density decision, and each step carries its own
      leading and tracking — one letter-spacing for the whole scale is wrong at
      one end of it or the other.
