@@ -13,14 +13,9 @@ const labels = (q: string) => find(q).map((c) => c.label)
 
 const paper = (paper_id: string, qp_path: string): PaperRecord => ({
   paper_id,
-  status: 'Pending',
   qp_path,
   ms_path: '',
-  score_raw: null,
-  score_total: null,
   sent_to_gn: false,
-  timestamp: null,
-  percentage: null,
 })
 
 describe('parseQuery — file 前缀切模式', () => {

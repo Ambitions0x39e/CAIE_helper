@@ -7,7 +7,9 @@ import type { Intent } from '../../lib/commands'
 import { useKept } from '../../lib/kept'
 import { PAPER_ORDERS, type PaperOrder, groupBySyllabus, subjectGlyph } from '../../lib/papers'
 import { ringOffsets } from '../../lib/ring'
-import type { PaperRecord, SyllabusConfig } from '../../lib/types'
+import { latestOf, localDay } from '../../lib/sittings'
+import type { PaperRecord, Sitting, SyllabusConfig } from '../../lib/types'
+import { reloadSittings, useSittings } from '../../lib/useSittings'
 import { BackButton } from '../../ui/BackButton'
 import { Button } from '../../ui/Button'
 import { PaperGlyph } from '../../ui/Glyph'
@@ -93,9 +95,16 @@ export function Organize({
     [syllabuses],
   )
 
+  const sittings = useSittings()
+  /** Each paper's latest complete sitting, null when it has none. */
+  const latest = useMemo(
+    () => new Map(papers.map((p) => [p.paper_id, latestOf(sittings ?? [], p.paper_id)])),
+    [papers, sittings],
+  )
+
   const shown = useMemo(
-    () => (hideCompleted ? papers.filter((p) => p.status !== 'Completed') : papers),
-    [papers, hideCompleted],
+    () => (hideCompleted ? papers.filter((p) => !latest.get(p.paper_id)) : papers),
+    [papers, latest, hideCompleted],
   )
 
   const bands = useMemo(() => groupBySyllabus(shown, PAPER_ORDERS[order]), [shown, order])
@@ -122,6 +131,7 @@ export function Organize({
         if (result.success) {
           notify('ok', ok)
           reload()
+          void reloadSittings()
         } else {
           notify('bad', result.error ?? '操作失败')
         }
@@ -285,6 +295,7 @@ export function Organize({
                     <IconCell
                       key={p.paper_id}
                       paper={p}
+                      latest={latest.get(p.paper_id) ?? null}
                       glyph={subjectGlyph(names.get(code))}
                       actions={actionsOf(p)}
                     />
@@ -297,6 +308,7 @@ export function Organize({
       ) : (
         <DetailList
           shown={rows}
+          latest={latest}
           onSelect={(id, rect) => {
             setOrigin(rect)
             setSelected(id)
@@ -320,6 +332,7 @@ export function Organize({
           current && (
             <PaperDetail
               paper={current}
+              latest={latest.get(current.paper_id) ?? null}
               actions={actionsOf(current)}
               onAct={call}
               onClose={() => setSelected(null)}
@@ -377,15 +390,17 @@ const RING_SPACING = 40
  * back. The square keeps its size across the flip so the grid never reflows. */
 function IconCell({
   paper,
+  latest,
   glyph,
   actions,
 }: {
   paper: PaperRecord
+  latest: Sitting | null
   glyph: string
   actions: Action[]
 }) {
   const [open, setOpen] = useState(false)
-  const done = paper.status === 'Completed'
+  const done = latest !== null
   const ring = ringOffsets(actions.length, RING_SPACING)
 
   return (
@@ -433,12 +448,9 @@ function IconCell({
         )}
       </div>
       <div className="mt-0.5 text-center text-body tabular-nums">{paper.paper_id}</div>
-      <div
-        className={`text-center text-caption tabular-nums ${
-          paper.percentage === null ? 'text-muted' : 'text-ink'
-        }`}
-      >
-        {paper.percentage === null ? '待完成' : `${Math.round(paper.percentage)}%`}
+      {/* The space keeps the line's height, so every cell is as tall. */}
+      <div className="text-center text-caption tabular-nums text-ink">
+        {latest ? `${Math.round(latest.percentage)}%` : '\u00a0'}
       </div>
     </div>
   )
@@ -446,11 +458,13 @@ function IconCell({
 
 function DetailList({
   shown,
+  latest,
   selected,
   onSelect,
   actionsOf,
 }: {
   shown: PaperRecord[]
+  latest: ReadonlyMap<string, Sitting | null>
   selected: string | null
   onSelect: (id: string, from: DOMRect) => void
   actionsOf: (p: PaperRecord) => Action[]
@@ -463,12 +477,13 @@ function DetailList({
             <th className="px-2 py-1.5 text-left font-normal">Paper ID</th>
             <th className="px-2 py-1.5 text-left font-normal">分数</th>
             <th className="px-2 py-1.5 text-left font-normal">%</th>
-            <th className="px-2 py-1.5 text-left font-normal">时间</th>
+            <th className="px-2 py-1.5 text-left font-normal">日期</th>
             <th aria-label="操作" />
           </tr>
         </thead>
         <tbody>
           {shown.map((p) => {
+            const last = latest.get(p.paper_id)
             return (
               <tr
                 key={p.paper_id}
@@ -478,17 +493,13 @@ function DetailList({
               >
                 <td className="px-2 py-1 tabular-nums">{p.paper_id}</td>
                 <td className="px-2 py-1 tabular-nums">
-                  {p.score_raw === null || p.score_total === null ? (
-                    <span className="text-caption text-muted">待完成</span>
-                  ) : (
-                    `${p.score_raw}/${p.score_total}`
-                  )}
+                  {last && `${last.score_raw}/${last.score_total}`}
                 </td>
                 <td className="px-2 py-1 tabular-nums">
-                  {p.percentage !== null && `${p.percentage.toFixed(1)}%`}
+                  {last && `${last.percentage.toFixed(1)}%`}
                 </td>
                 <td className="px-2 py-1 text-caption text-muted tabular-nums">
-                  {p.timestamp ? p.timestamp.slice(0, 16).replace('T', ' ') : ''}
+                  {last && localDay(last.done_at)}
                 </td>
                 <td className="px-2 py-1">
                   <div className="flex justify-end opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
@@ -521,18 +532,22 @@ function DetailList({
  * with it, and the score form a row has no room for. */
 function PaperDetail({
   paper,
+  latest,
   actions,
   onAct,
   onClose,
 }: {
   paper: PaperRecord
+  latest: Sitting | null
   actions: Action[]
   onAct: Act
   onClose: () => void
 }) {
-  const [raw, setRaw] = useState(paper.score_raw?.toString() ?? '')
-  const [total, setTotal] = useState(paper.score_total?.toString() ?? '')
-  const scored = paper.score_raw !== null && paper.score_total !== null
+  // Empty rather than filled from the last sitting, and `raw` cleared once
+  // recorded: every submit adds a sitting, so a second click must not repeat one.
+  const [raw, setRaw] = useState('')
+  const [total, setTotal] = useState('')
+  const [saving, setSaving] = useState(false)
 
   const files: [string, string][] = [
     ['QP', paper.qp_path || '—'],
@@ -558,14 +573,15 @@ function PaperDetail({
       </div>
 
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 tabular-nums">
-        <span className="text-title font-semibold">
-          {scored ? `${paper.score_raw}/${paper.score_total}` : '待完成'}
-        </span>
-        {paper.percentage !== null && (
-          <span className="text-section font-semibold">{paper.percentage.toFixed(1)}%</span>
+        {latest && (
+          <>
+            <span className="text-title font-semibold">
+              {latest.score_raw}/{latest.score_total}
+            </span>
+            <span className="text-section font-semibold">{latest.percentage.toFixed(1)}%</span>
+          </>
         )}
         <span className="text-caption text-muted">
-          {paper.timestamp && `${paper.timestamp.slice(0, 16).replace('T', ' ')} · `}
           GoodNotes {paper.sent_to_gn ? '已发送' : '未发送'}
         </span>
       </div>
@@ -591,13 +607,22 @@ function PaperDetail({
         </label>
         <Button
           tone="accent"
-          disabled={!raw || !total}
-          onClick={() =>
-            onAct(
-              (a) => a.submit_score(paper.paper_id, Number(raw), Number(total)),
-              '分数已记录',
-            )
-          }
+          disabled={!raw || !total || saving}
+          onClick={() => {
+            setSaving(true)
+            onAct(async (a) => {
+              try {
+                const today = localDay(new Date().toISOString())
+                const r = await a.record_score(
+                  paper.paper_id, Number(raw), Number(total), today,
+                )
+                if (r.success) setRaw('')
+                return r
+              } finally {
+                setSaving(false)
+              }
+            }, '分数已记录')
+          }}
         >
           提交分数
         </Button>

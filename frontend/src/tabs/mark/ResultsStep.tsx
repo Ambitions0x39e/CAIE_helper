@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../lib/bridge'
+import { reloadSittings } from '../../lib/useSittings'
 import { Button } from '../../ui/Button'
 import { Dialog } from '../../ui/Dialog'
 import { Metric } from '../../ui/Metric'
@@ -103,6 +104,7 @@ export function ResultsStep({
     )
     if (r.success) {
       notify('ok', '分数已记录')
+      void reloadSittings()
     } else {
       notify('bad', `记录失败：${r.error ?? ''}`)
     }

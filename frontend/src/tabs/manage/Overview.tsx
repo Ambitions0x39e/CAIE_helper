@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../lib/bridge'
-import { groupBySyllabus, paperDigit, subjectGlyph, tally } from '../../lib/papers'
-import type { PaperRecord, SyllabusConfig, Trend } from '../../lib/types'
+import { paperDigit, subjectGlyph } from '../../lib/papers'
+import { bySyllabus, localDay, stats, tally, type Tally } from '../../lib/sittings'
+import type { Sitting, SyllabusConfig, Trend } from '../../lib/types'
+import { useSittings } from '../../lib/useSittings'
 import { BackButton } from '../../ui/BackButton'
 import { Donut } from '../../ui/Donut'
 import { Glyph } from '../../ui/Glyph'
@@ -85,13 +87,11 @@ function TutorNote({ syllabusId, component }: { syllabusId: string; component: s
   )
 }
 
-function Legend({ t }: { t: ReturnType<typeof tally> }) {
-  const done = Math.round(t.earned + t.lost)
-  const earnedRate = done ? (t.earned / done) * 100 : 0
+function Legend({ t }: { t: Tally }) {
+  const earnedRate = t.total ? (t.earned / t.total) * 100 : 0
   const rows = [
-    { label: '得分', value: `${done} 张 · ${pct(earnedRate)}`, color: 'var(--ui-ok)' },
+    { label: '得分', value: `${t.total} 次 · ${pct(earnedRate)}`, color: 'var(--ui-ok)' },
     { label: '失分', value: pct(100 - earnedRate), color: 'var(--ui-bad)' },
-    { label: '未完成', value: `${t.pending} 张`, color: 'var(--ui-hairline-strong)' },
   ]
   return (
     <div className="space-y-2">
@@ -109,13 +109,8 @@ function Legend({ t }: { t: ReturnType<typeof tally> }) {
   )
 }
 
-export function Overview({
-  papers,
-  syllabuses,
-}: {
-  papers: PaperRecord[]
-  syllabuses: SyllabusConfig[]
-}) {
+export function Overview({ syllabuses }: { syllabuses: SyllabusConfig[] }) {
+  const sittings = useSittings()
   const [open, setOpen] = useState<string | null>(null)
   /** The card the panel grows out of. */
   const [origin, setOrigin] = useState<DOMRect | null>(null)
@@ -125,18 +120,18 @@ export function Overview({
     [syllabuses],
   )
 
-  const bySyllabus = useMemo(() => groupBySyllabus(papers), [papers])
+  const groups = useMemo(() => bySyllabus(sittings ?? []), [sittings])
 
-  const overall = tally(papers)
-  const completed = papers
-    .filter((p) => p.status === 'Completed' && p.percentage !== null)
-    .map((p) => p.percentage as number)
+  if (sittings === null) return null
 
-  if (papers.length === 0) {
+  const overall = tally(sittings)
+  const total = stats(sittings)
+
+  if (total === null) {
     return <div className="text-section text-muted">暂无记录</div>
   }
 
-  const detail = open ? bySyllabus.find(([id]) => id === open) : null
+  const detail = open ? groups.find(([id]) => id === open) : null
 
   return (
     <div className="space-y-4">
@@ -149,16 +144,9 @@ export function Overview({
         />
         <Legend t={overall} />
         <div className="ml-auto space-y-2 text-right">
-          <Stat
-            label="平均"
-            value={
-              completed.length
-                ? pct(completed.reduce((a, b) => a + b, 0) / completed.length)
-                : '—'
-            }
-          />
-          <Stat label="最高" value={completed.length ? pct(Math.max(...completed)) : '—'} />
-          <Stat label="学科" value={`${bySyllabus.length} 门`} />
+          <Stat label="平均" value={pct(total.average)} />
+          <Stat label="最高" value={pct(total.best)} />
+          <Stat label="学科" value={`${groups.length} 门`} />
         </div>
       </div>
 
@@ -168,11 +156,10 @@ export function Overview({
         className="grid gap-3"
         style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(24rem, 1fr))' }}
       >
-        {bySyllabus.map(([id, records]) => {
+        {groups.map(([id, records]) => {
           const t = tally(records)
-          const marks = records
-            .filter((r) => r.status === 'Completed' && r.percentage !== null)
-            .map((r) => r.percentage as number)
+          // A group holds at least one sitting.
+          const marks = stats(records)!
           return (
             <button
               key={id}
@@ -192,9 +179,9 @@ export function Overview({
                 </div>
                 <div className="truncate text-caption text-muted">{names.get(id) ?? ''}</div>
                 <div className="h-1" />
-                <Stat label="最近" value={marks.length ? pct(marks[marks.length - 1]) : '—'} />
-                <Stat label="最佳" value={marks.length ? pct(Math.max(...marks)) : '—'} />
-                <Stat label="共" value={`${records.length} 张`} />
+                <Stat label="最近" value={pct(marks.latest)} />
+                <Stat label="最佳" value={pct(marks.best)} />
+                <Stat label="共" value={`${marks.count} 次`} />
               </div>
               <Donut tally={t} size={DONUT_SMALL} />
             </button>
@@ -219,8 +206,8 @@ export function Overview({
 /** Every paper's place among its own grade boundaries, and the rank-sum
  * verdict on them. Null until it arrives, after the panel itself: a session
  * whose threshold file is not on disk yet is fetched first. */
-function useTrend(attempts: PaperRecord[]): Trend | null {
-  const key = attempts.map((a) => a.paper_id).join(' ')
+function useTrend(attempts: Sitting[]): Trend | null {
+  const key = attempts.map((a) => a.sitting_id).join(' ')
   const [got, setGot] = useState<{ key: string; trend: Trend } | null>(null)
   useEffect(() => {
     let live = true
@@ -243,34 +230,25 @@ function SyllabusDetail({
 }: {
   syllabusId: string
   name: string
-  records: PaperRecord[]
+  /** `whole()` sittings of this syllabus, oldest first. */
+  records: Sitting[]
   onClose: () => void
 }) {
   /** `all`, or the paper number the marks are narrowed to. */
   const [paper, setPaper] = useState(ALL)
 
-  /** Which papers of this syllabus the user actually owns — Paper 1 and
-   * Paper 3 for one subject, 1 through 5 for another. */
+  /** Which papers of this syllabus have been sat — Paper 1 and Paper 3 for
+   * one subject, 1 through 5 for another. */
   const digits = useMemo(
-    () => [...new Set(records.map((r) => paperDigit(r.paper_id)))].sort(),
+    () => [...new Set(records.map((r) => paperDigit(r.source)))].sort(),
     [records],
   )
 
   /** The component the note is about: the one picked, or the only one. */
   const component = paper !== ALL ? paper : digits.length === 1 ? digits[0] : null
 
-  /** Completed papers oldest first; undated last, since a row written before
-   * the timestamp column existed has none. */
   const attempts = useMemo(
-    () =>
-      records
-        .filter((r) => r.percentage !== null)
-        .filter((r) => paper === ALL || paperDigit(r.paper_id) === paper)
-        .sort((a, b) => {
-          if (!a.timestamp) return 1
-          if (!b.timestamp) return -1
-          return a.timestamp.localeCompare(b.timestamp)
-        }),
+    () => records.filter((r) => paper === ALL || paperDigit(r.source) === paper),
     [records, paper],
   )
   const trend = useTrend(attempts)
@@ -290,7 +268,7 @@ function SyllabusDetail({
           tally={tally(records)}
           size={DONUT_PANEL}
           value={String(records.length)}
-          label="张"
+          label="次"
         />
       </div>
 
@@ -337,24 +315,17 @@ function SyllabusDetail({
             </thead>
             <tbody>
               {attempts.map((r) => (
-                <tr key={r.paper_id} className="tabular-nums">
-                  <td className="py-1.5 pr-4">{r.paper_id}</td>
+                <tr key={r.sitting_id} className="tabular-nums">
+                  <td className="py-1.5 pr-4">{r.source}</td>
                   <td className="py-1.5 pr-4 text-right">
                     {r.score_raw}/{r.score_total}
                   </td>
-                  <td className="py-1.5 pr-4 text-right">{pct(r.percentage ?? 0)}</td>
+                  <td className="py-1.5 pr-4 text-right">{pct(r.percentage)}</td>
                   <td className="py-1.5 pr-2 text-right text-caption text-muted">
-                    {r.timestamp?.slice(0, 10)}
+                    {localDay(r.done_at)}
                   </td>
                 </tr>
               ))}
-              {attempts.length === 0 && (
-                <tr>
-                  <td colSpan={4} className="py-1.5 text-caption text-muted">
-                    还没有成绩
-                  </td>
-                </tr>
-              )}
             </tbody>
           </table>
         </div>

@@ -1,6 +1,6 @@
 /** Run with `pnpm test` (node --test, no framework dependency).
  *
- * These pin the arithmetic the 总览 donut and the subject glyphs read out.
+ * These pin the paper orders and the subject glyphs.
  */
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
@@ -12,60 +12,14 @@ import {
   paperDigit,
   subjectGlyph,
   syllabusIdOf,
-  tally,
 } from './papers.ts'
 import type { PaperRecord } from './types.ts'
 
-const done = (paper_id: string, raw: number, total: number): PaperRecord => ({
+const paper = (paper_id: string): PaperRecord => ({
   paper_id,
-  status: 'Completed',
   qp_path: '',
   ms_path: '',
-  score_raw: raw,
-  score_total: total,
   sent_to_gn: false,
-  timestamp: '2026-01-01T00:00:00Z',
-  percentage: Math.round((raw / total) * 10000) / 100,
-})
-
-const pending = (paper_id: string): PaperRecord => ({
-  paper_id,
-  status: 'Pending',
-  qp_path: '',
-  ms_path: '',
-  score_raw: null,
-  score_total: null,
-  sent_to_gn: false,
-  timestamp: null,
-  percentage: null,
-})
-
-describe('tally — one unit per paper, and the three slices must add up', () => {
-  test('slices sum to the paper count', () => {
-    const t = tally([
-      done('9702_s24_qp_11', 40, 50),
-      done('9709_s24_qp_12', 30, 60),
-      pending('9701_s24_qp_21'),
-    ])
-    assert.equal(t.total, 3)
-    assert.ok(Math.abs(t.earned + t.lost + t.pending - 3) < 1e-9)
-  })
-
-  test('earned is the score rate, not the paper count', () => {
-    // 80% and 50% → 1.3 units earned, 0.7 lost. Counting papers gives 2 and 0.
-    const t = tally([done('9702_s24_qp_11', 40, 50), done('9709_s24_qp_12', 30, 60)])
-    assert.ok(Math.abs(t.earned - 1.3) < 1e-9)
-    assert.ok(Math.abs(t.lost - 0.7) < 1e-9)
-  })
-
-  test('a pending paper has no marks to split', () => {
-    const t = tally([pending('9702_s24_qp_11')])
-    assert.deepEqual([t.earned, t.lost, t.pending], [0, 0, 1])
-  })
-
-  test('empty store', () => {
-    assert.deepEqual(tally([]), { total: 0, earned: 0, lost: 0, pending: 0 })
-  })
 })
 
 describe('subjectGlyph — the keyword table is ordered, longest first', () => {
@@ -172,10 +126,10 @@ describe('PAPER_ORDERS', () => {
 describe('groupBySyllabus', () => {
   test('buckets by code, codes ascending and each bucket chronological', () => {
     const grouped = groupBySyllabus([
-      pending('9702_w23_qp_11'),
-      pending('9709_s24_qp_12'),
-      pending('9702_m24_qp_11'),
-      pending('9709_s23_qp_11'),
+      paper('9702_w23_qp_11'),
+      paper('9709_s24_qp_12'),
+      paper('9702_m24_qp_11'),
+      paper('9709_s23_qp_11'),
     ])
     assert.deepEqual(
       grouped.map(([code, list]) => [code, list.map((p) => p.paper_id)]),

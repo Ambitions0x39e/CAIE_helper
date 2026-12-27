@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
+import { localDay } from '../../lib/sittings'
 import {
   GRADE_LEVELS,
   GRADE_LINES,
   GRADE_TOP,
   type GradePoint,
-  type PaperRecord,
+  type Sitting,
   type Trend,
 } from '../../lib/types'
 
@@ -44,17 +45,12 @@ export function ProgressLine({ trend }: { trend: Trend }) {
   )
 }
 
-function score(a: PaperRecord): string {
-  if (a.score_raw === null || a.score_total === null) return '—'
-  return `${a.score_raw}/${a.score_total}`
-}
-
 /** Roughly what the readout occupies, for keeping it inside the chart. */
-const CARD = { halfW: 62, h: 44 + GRADE_LINES.length * 14 }
+const CARD = { halfW: 92, h: 44 + GRADE_LINES.length * 14 }
 
-/** A plotted paper: its record, where it sits on the grade scale, and the
+/** A plotted sitting: its record, where it sits on the grade scale, and the
  * boundaries that put it there. */
-type Plotted = { record: PaperRecord; position: number; lines: GradePoint['lines'] }
+type Plotted = { record: Sitting; position: number; lines: GradePoint['lines'] }
 
 /** What the pointer is currently over, floated beside the point: the score
  * and each of that paper's boundaries, in percent.
@@ -71,9 +67,11 @@ function Readout({ left, top, of }: { left: number; top: number; of: Plotted }) 
                   ${below ? '' : '-translate-y-full'}`}
       style={{ left, top: below ? top + 10 : top - 10 }}
     >
-      <div className="text-caption tabular-nums">{of.record.paper_id}</div>
+      <div className="whitespace-nowrap text-caption tabular-nums">
+        {of.record.source} · {localDay(of.record.done_at)}
+      </div>
       <div className="text-micro text-muted tabular-nums">
-        {score(of.record)} · {(of.record.percentage ?? 0).toFixed(1)}%
+        {of.record.score_raw}/{of.record.score_total} · {of.record.percentage.toFixed(1)}%
       </div>
       {GRADE_LINES.map((g) => (
         <div key={g} className="flex justify-between gap-3 text-micro text-faint tabular-nums">
@@ -103,14 +101,14 @@ export function TrendChart({
   attempts,
   points,
 }: {
-  attempts: PaperRecord[]
+  attempts: Sitting[]
   points: Record<string, GradePoint>
 }) {
   const [box, W] = useMeasuredWidth()
   const [hover, setHover] = useState<number | null>(null)
 
   const plotted: Plotted[] = attempts.flatMap((record) => {
-    const p = points[record.paper_id]
+    const p = points[record.sitting_id]
     return p && p.position !== null
       ? [{ record, position: p.position, lines: p.lines }]
       : []
@@ -188,7 +186,7 @@ export function TrendChart({
         />
         {plotted.map((p, i) => (
           <circle
-            key={p.record.paper_id}
+            key={p.record.sitting_id}
             cx={x(i)}
             cy={y(p.position)}
             r={i === hover ? 4 : 2.5}

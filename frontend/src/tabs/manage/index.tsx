@@ -5,6 +5,7 @@ import type { Intent } from '../../lib/commands'
 import type { PaperRecord, SyllabusConfig } from '../../lib/types'
 import { PushTrack } from '../../ui/PushTrack'
 import { SegmentedStrip } from '../../ui/SegmentedStrip'
+import { notify } from '../../ui/Toast'
 import { Organize } from './Organize'
 import { Overview } from './Overview'
 
@@ -32,23 +33,22 @@ export function ManageTab({
 
   const index = SECTIONS.findIndex((s) => s.id === section)
 
-  // 总览 and 整理 read the same rows, so they are loaded once here and an
-  // action in 整理 refreshes both.
+  // A table that cannot be read keeps the list already on screen.
   const reload = useCallback(() => {
     api()
-      .then((a) => Promise.all([a.papers(), a.syllabuses()]))
-      .then(([p, s]) => {
-        setPapers(p)
-        setSyllabuses(s)
-      })
-      .catch(() => {
-        setPapers([])
-        setSyllabuses([])
-      })
+      .then((a) => a.papers())
+      .then(setPapers)
+      .catch((err) =>
+        notify('bad', `读不了卷子：${err instanceof Error ? err.message : err}`),
+      )
   }, [])
 
   useEffect(() => {
     reload()
+    api()
+      .then((a) => a.syllabuses())
+      .then(setSyllabuses)
+      .catch(() => setSyllabuses([]))
   }, [reload])
 
   const go = (id: SectionId) => {
@@ -70,7 +70,7 @@ export function ManageTab({
       <SegmentedStrip items={SECTIONS} value={section} onChange={go} />
       <PushTrack step={index} dir={dir}>
         {section === 'overview' ? (
-          <Overview papers={papers} syllabuses={syllabuses} />
+          <Overview syllabuses={syllabuses} />
         ) : (
           <Organize
             papers={papers}

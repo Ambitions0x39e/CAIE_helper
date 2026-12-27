@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../lib/bridge'
 import { MCQ_JOB, onJobEvent } from '../../lib/jobs'
+import { reloadSittings } from '../../lib/useSittings'
 import { Button } from '../../ui/Button'
 import { Metric } from '../../ui/Metric'
 import { TextInput } from '../../ui/TextInput'
@@ -73,6 +74,7 @@ export function McqStep({ analysis }: { analysis: Analysis }) {
 
   const confirm = async () => {
     const r = await (await api()).confirm_mcq(paperId, manual)
+    if (r.success) void reloadSittings()
     notify(r.success ? 'ok' : 'bad', r.success ? '分数已记录' : `记录失败：${r.error ?? ''}`)
   }
 

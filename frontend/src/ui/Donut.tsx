@@ -1,4 +1,4 @@
-import type { Tally } from '../lib/papers'
+import type { Tally } from '../lib/sittings'
 
 /** Ring thickness as a share of the diameter. */
 const RING = 0.17
@@ -6,13 +6,12 @@ const RING = 0.17
 const SLICES = [
   { key: 'earned', varName: '--ui-ok' },
   { key: 'lost', varName: '--ui-bad' },
-  { key: 'pending', varName: '--ui-hairline-strong' },
 ] as const
 
 /** The tally as a ring, drawn with one stroked circle per slice.
  *
  * `stroke-dasharray` + `stroke-dashoffset` rather than arc paths: the slices
- * are shares of one circumference, so they cannot drift apart the way three
+ * are shares of one circumference, so they cannot drift apart the way
  * separately-computed arcs can. An empty tally draws the track only.
  */
 export function Donut({
@@ -29,7 +28,7 @@ export function Donut({
   const stroke = size * RING
   const r = (size - stroke) / 2
   const circumference = 2 * Math.PI * r
-  const parts = [tally.earned, tally.lost, tally.pending]
+  const parts = [tally.earned, tally.lost]
   const total = tally.total || 1
 
   // Dash lengths and their running starts, computed before the map rather than

@@ -25,6 +25,7 @@ import type {
   ExportRecord,
   SaveResult,
   SimpleResult,
+  Sitting,
   SyllabusConfig,
   Trend,
 } from './types'
@@ -43,11 +44,14 @@ export interface PyApi {
   record_paper(paper_id: string): Promise<DownloadResult>
   downloaded_ids(): Promise<string[]>
   parse_gt(pdf_path: string, session: string): Promise<GTResult>
-  trend(paper_ids: string[]): Promise<Trend>
+  trend(sitting_ids: string[]): Promise<Trend>
   papers(): Promise<PaperRecord[]>
-  submit_score(
-    paper_id: string, score_raw: number, score_total: number,
-  ): Promise<SimpleResult>
+  /** Every score on record, the latest done first. */
+  sittings(): Promise<Sitting[]>
+  /** Adds a sitting of a paper, done on `day` (`YYYY-MM-DD`). */
+  record_score(
+    paper_id: string, score_raw: number, score_total: number, day: string,
+  ): Promise<SimpleResult & { sitting_id?: string }>
   delete_paper(paper_id: string, delete_local_files?: boolean): Promise<SimpleResult>
   paper_pdf(
     paper_id: string, kind: PdfKind,
@@ -161,13 +165,13 @@ export interface PyApi {
   >
   confirm_mcq(
     paper_id: string, manual: Record<string, string>,
-  ): Promise<SimpleResult & { score?: number; total?: number }>
+  ): Promise<SimpleResult & { sitting_id?: string; score?: number; total?: number }>
   confirm_results(
     paper_id: string,
     overrides: Record<string, number>,
     topic_overrides: Record<string, string | null>,
     error_overrides: Record<string, string | null>,
-  ): Promise<SimpleResult & { score?: number; max_score?: number }>
+  ): Promise<SimpleResult & { sitting_id?: string; score?: number; max_score?: number }>
   mail_ready(): Promise<boolean>
   send_to_goodnotes(paper_id: string, qp_path: string): Promise<MailResult>
   send_export_to_goodnotes(export_id: string): Promise<MailResult>

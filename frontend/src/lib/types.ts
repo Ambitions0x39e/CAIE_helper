@@ -28,21 +28,32 @@ export interface SyllabusConfig {
 
 // -- core.models -------------------------------------------------------------
 
-export type PaperStatus = 'Pending' | 'Completed'
-
+/** One past paper in the library: its files. Scores are `Sitting`s. */
 export interface PaperRecord {
   paper_id: string
-  status: PaperStatus
   qp_path: string
   ms_path: string
-  /** Only set once Completed — `completed_requires_scores` enforces that. */
-  score_raw: number | null
-  score_total: number | null
   sent_to_gn: boolean
-  /** ISO 8601, or null on rows written before the column existed. */
-  timestamp: string | null
-  /** Computed field: null unless both scores are present and total > 0. */
-  percentage: number | null
+}
+
+/** One scored attempt at a paper or an export. */
+export interface Sitting {
+  sitting_id: string
+  kind: 'paper' | 'practice' | 'mistakes'
+  /** The paper_id for `kind === 'paper'`, otherwise the export_id. */
+  source: string
+  title: string
+  /** ISO 8601 with a UTC offset, which differs between sittings. */
+  done_at: string
+  score_raw: number
+  score_total: number
+  /** Questions that were not graded, `"9702_s25_qp_21:Q3a"`. */
+  missing: string[]
+  answer_path: string
+  /** Computed field. */
+  percentage: number
+  /** Computed field: something is in `missing`. */
+  partial: boolean
 }
 
 export interface MistakeRecord {
@@ -167,7 +178,7 @@ export interface ExportRecord {
   kind: 'practice' | 'mistakes'
   title: string
   created_at: string
-  graded_at: string | null
+  questions: { paper_id: string; question_id: string }[]
   question_count: number
 }
 
