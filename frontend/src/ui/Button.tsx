@@ -1,10 +1,11 @@
 import type { ButtonHTMLAttributes } from 'react'
 
-type Tone = 'accent' | 'neutral'
+type Tone = 'accent' | 'neutral' | 'danger'
 
 const TONE: Record<Tone, string> = {
   accent: 'bg-accent text-on-accent border-transparent',
   neutral: 'bg-raised text-ink border-hairline',
+  danger: 'bg-raised text-bad border-hairline',
 }
 
 export function Button({

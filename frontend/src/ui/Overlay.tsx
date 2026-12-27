@@ -1,5 +1,5 @@
 import { motion } from 'motion/react'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { SETTLE } from './motion'
 
@@ -72,6 +72,21 @@ export function Overlay({
     return () => clearTimeout(timer)
   }, [open])
 
+  const panel = useRef<HTMLDivElement>(null)
+
+  // Esc reaches a panel only while the focus is inside it. Panels stack, and
+  // the button that opened this one is in the panel underneath.
+  useEffect(() => {
+    if (!open) return
+    const opener = document.activeElement
+    const mine = panel.current
+    mine?.focus({ preventScroll: true })
+    return () => {
+      const inside = mine?.contains(document.activeElement)
+      if (inside && opener instanceof HTMLElement) opener.focus({ preventScroll: true })
+    }
+  }, [open])
+
   const host = typeof document === 'undefined' ? null : document.getElementById(OVERLAY_ROOT)
   if (!host || !mounted) return null
 
@@ -83,14 +98,18 @@ export function Overlay({
 
   return createPortal(
     <motion.div
+      ref={panel}
       className="pointer-events-auto absolute inset-0 overflow-y-auto bg-page px-7 py-6"
       initial={{ clipPath: closed, opacity: 0 }}
       animate={
         open ? { clipPath: OPEN_CLIP, opacity: 1 } : { clipPath: closed, opacity: 0 }
       }
       transition={SETTLE}
-      onKeyDown={(e) => e.key === 'Escape' && onClose()}
+      // A dropdown open in the panel takes the key first and marks it handled.
+      onKeyDown={(e) => e.key === 'Escape' && !e.defaultPrevented && onClose()}
       tabIndex={-1}
+      // No focus ring: it would frame the whole content area.
+      style={{ boxShadow: 'none' }}
     >
       {children}
     </motion.div>,

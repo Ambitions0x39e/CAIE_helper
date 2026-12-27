@@ -34,6 +34,8 @@ export function MarkTab({
    * so anything past this stays unreachable. */
   const [reached, setReached] = useState(() => (getSnapshot().queue.length > 0 ? 2 : 0))
   const [dir, setDir] = useState(1)
+  /** The paper 选卷 opens on, when grading was asked for elsewhere. */
+  const [wanted, setWanted] = useState(() => getSnapshot().target?.paperId ?? '')
 
   // The analysis lives on the Python side, so a reload picks it back up
   // instead of paying for another vision-model call. An analysis already held
@@ -65,6 +67,10 @@ export function MarkTab({
       setReached(2)
       setDir(1)
       setStep(2)
+    } else if (intent.view === 'setup') {
+      setWanted(intent.param ?? '')
+      setDir(-1)
+      setStep(0)
     }
     onConsumed?.()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -103,7 +109,11 @@ export function MarkTab({
       <SegmentedStrip
         items={STEPS.filter(
           // An MCQ paper has no third step of its own; a graded round does.
-          (s) => !(analysis?.paper_type === 'mcq' && run.queue.length === 0 && s.id === '2'),
+          (s) =>
+            s.id !== '2' ||
+            analysis?.paper_type !== 'mcq' ||
+            run.grading ||
+            run.queue.length > 0,
         )}
         value={String(step)}
         // Greyed by how far the flow has got, not by where you are looking:
@@ -113,7 +123,7 @@ export function MarkTab({
       />
       <PushTrack step={step} dir={dir}>
         {step === 0 ? (
-          <SetupStep analysis={analysis} />
+          <SetupStep key={wanted} analysis={analysis} wanted={wanted} />
         ) : step === 1 && analysis?.paper_type === 'mcq' ? (
           // MCQ detects and scores in one place — there is no per-question
           // mark scheme to review afterwards, so it has no third step.

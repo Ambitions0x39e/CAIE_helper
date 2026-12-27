@@ -38,6 +38,8 @@ export function Dialog({
     <dialog
       ref={ref}
       onClose={onClose}
+      // The dialog closes itself on Esc; the panel it may sit in stays.
+      onKeyDown={(e) => e.key === 'Escape' && e.stopPropagation()}
       // Esc and the backdrop are the two ways out that a reader will try
       // without being told. The target check is what separates a press on the
       // backdrop from one that landed on the card.

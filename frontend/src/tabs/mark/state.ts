@@ -10,7 +10,8 @@ export interface Run {
   /** The parsed paper 选卷, 核对 and MCQ work on. It can be a later paper than
    * the round below. */
   analysis: Analysis | null
-  /** The state a round replaced, until its `sheet` shows that it started. */
+  /** The state a round replaced, until its `sheet` shows that it started. That
+   * can be a round still waiting for its own. */
   previous: Run | null
   kind: 'paper' | 'practice' | 'mistakes'
   title: string
@@ -84,7 +85,7 @@ export function reduce(run: Run, e: JobEvent): Run {
   const next = apply(run, e)
   if (!run.previous || e.type === 'sheet') return next
   // The replaced state hears everything too, so giving it back loses nothing.
-  const heard = { ...next, previous: apply(run.previous, e) }
+  const heard = { ...next, previous: reduce(run.previous, e) }
   // The job died before announcing its round.
   return e.type === 'error' && e.job === GRADE_JOB ? abort(heard) : heard
 }
@@ -165,8 +166,11 @@ function analysed(run: Run, analysis: Analysis): Run {
   }
 }
 
+/** As `modules.sittings.tidy_paper_id` reads a typed one. */
+const tidy = (paperId: string | undefined) => paperId?.trim().toLowerCase()
+
 export function targetFor(run: Run, paperId: string | undefined): Run['target'] {
-  return run.target?.paperId === paperId ? run.target : null
+  return tidy(run.target?.paperId) === tidy(paperId) ? run.target : null
 }
 
 /** A new round has been asked for: clear the last one before its events land. */
@@ -178,7 +182,7 @@ export function begin(run: Run, total: number, kind: Run['kind'] = 'paper'): Run
     target,
     mcq,
     confirming,
-    previous: { ...run, previous: null },
+    previous: run,
     kind,
     grading: true,
     progress: { done: 0, total },
@@ -193,7 +197,7 @@ export function abort(run: Run): Run {
   const { paperId, scores, topicPicks, errorPicks } = run.previous
   return {
     ...run,
-    previous: null,
+    previous: run.previous.previous,
     kind,
     title,
     queue,

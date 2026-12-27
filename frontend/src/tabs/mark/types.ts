@@ -40,6 +40,8 @@ export const ERROR_LABELS: Record<ErrorType, string> = {
   blank: '未作答',
 }
 
+export const UNCLASSIFIED = '未分类'
+
 export interface QuestionResult {
   /** The paper it was graded against; a run can span several. */
   paper_id: string

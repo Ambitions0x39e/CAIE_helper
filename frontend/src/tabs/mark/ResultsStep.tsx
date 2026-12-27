@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../lib/bridge'
 import { reloadSittings } from '../../lib/useSittings'
+import { openSitting } from '../../sitting/host'
 import { Button } from '../../ui/Button'
 import { Dialog } from '../../ui/Dialog'
 import { Metric } from '../../ui/Metric'
-import { Select } from '../../ui/Select'
 import { TextInput } from '../../ui/TextInput'
 import { notify } from '../../ui/Toast'
 import {
@@ -16,15 +16,10 @@ import {
   resultKey,
   scoreBand,
 } from './cells'
+import { ErrorSelect, Marks, TopicSelect } from './Marking'
 import { type Run, getSnapshot, patch, recorded, retry, why } from './run'
 import { failedKeys } from './state'
-import { ERROR_LABELS, type ErrorType, type QuestionResult } from './types'
-
-const UNCLASSIFIED = '未分类'
-
-/** Stands in for "no topic" in the picker: an empty option value is what a
- * listbox uses to mean nothing is chosen, not that 未分类 was. */
-const NONE = '__none__'
+import { type QuestionResult, UNCLASSIFIED } from './types'
 
 export function ResultsStep({ run }: { run: Run }) {
   const { queue, results, grading, progress, paperId, scores, topicPicks, errorPicks } = run
@@ -87,6 +82,7 @@ export function ResultsStep({ run }: { run: Run }) {
       if (r.success) {
         recorded(paperId)
         notify('ok', '分数已记录')
+        if (r.sitting_id) openSitting(r.sitting_id)
       } else {
         notify('bad', `记录失败：${r.error ?? ''}`)
       }
@@ -111,6 +107,7 @@ export function ResultsStep({ run }: { run: Run }) {
   const papers = [...new Set(order.map(paperOf))]
 
   const detail = open === null ? null : (byId.get(open) ?? null)
+  const detailTopics = detail && topicsOf(detail.paper_id)
 
   return (
     <div className="space-y-5">
@@ -204,22 +201,7 @@ export function ResultsStep({ run }: { run: Run }) {
       >
         {detail && (
           <div className="space-y-3">
-            <div className="space-y-1.5">
-              {detail.marks.map((m, i) => (
-                <div key={`${m.code}-${i}`} className="flex gap-2 text-caption">
-                  <span
-                    className={`shrink-0 tabular-nums ${m.awarded ? 'text-ok' : 'text-bad'}`}
-                  >
-                    {m.awarded ? '✓' : '✗'} {m.code}
-                  </span>
-                  <span className="selectable text-muted">{m.reason}</span>
-                </div>
-              ))}
-            </div>
-
-            {detail.comment && (
-              <p className="selectable text-caption text-muted">{detail.comment}</p>
-            )}
+            <Marks marks={detail.marks} comment={detail.comment} />
 
             <label className="flex items-center gap-2 text-caption text-muted">
               改分
@@ -232,41 +214,22 @@ export function ResultsStep({ run }: { run: Run }) {
               />
             </label>
 
-            {topicsOf(detail.paper_id) && (
-              <Select
-                label="topic"
-                value={topicOf(detail) ?? NONE}
-                onChange={(v) =>
-                  patch({
-                    topicPicks: { ...topicPicks, [keyOf(detail)]: v === NONE ? null : v },
-                  })
+            {detailTopics && (
+              <TopicSelect
+                topics={detailTopics}
+                value={topicOf(detail)}
+                onChange={(topic) =>
+                  patch({ topicPicks: { ...topicPicks, [keyOf(detail)]: topic } })
                 }
-                options={[
-                  { value: NONE, label: UNCLASSIFIED },
-                  ...Object.entries(topicsOf(detail.paper_id) ?? {}).map(([id, name]) => ({
-                    value: id,
-                    label: name,
-                  })),
-                ]}
               />
             )}
 
             {scoreOf(detail) < detail.max && (
-              <Select
-                label="丢分原因"
-                value={errorOf(detail) ?? NONE}
-                onChange={(v) =>
-                  patch({
-                    errorPicks: {
-                      ...errorPicks,
-                      [keyOf(detail)]: v === NONE ? null : (v as ErrorType),
-                    },
-                  })
+              <ErrorSelect
+                value={errorOf(detail)}
+                onChange={(error) =>
+                  patch({ errorPicks: { ...errorPicks, [keyOf(detail)]: error } })
                 }
-                options={[
-                  { value: NONE, label: UNCLASSIFIED },
-                  ...Object.entries(ERROR_LABELS).map(([id, label]) => ({ value: id, label })),
-                ]}
               />
             )}
           </div>

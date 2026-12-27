@@ -178,3 +178,18 @@ test('开始后、sheet 之前就失败，上一轮回来；之后失败不回�
   assert.deepEqual(late.queue, [`${Q}:Q1`])
   assert.equal(late.grading, false)
 })
+
+test('卷号的空格和大小写不同也认得是同一份', () => {
+  const typed = { ...target, paperId: ` ${P.toUpperCase()}` }
+  assert.equal(targetFor({ ...EMPTY, target }, ` ${P.toUpperCase()} `), target)
+  assert.equal(targetFor({ ...EMPTY, target: typed }, P), typed)
+  assert.equal(targetFor({ ...EMPTY, target }, undefined), null)
+})
+
+test('sheet 之前又交一份被拒，前一轮照样在跑，再前一轮也还在', () => {
+  const first = begin(graded, 3)
+  const refused = abort(begin(first, 5, 'mistakes'))
+  assert.deepEqual(refused, first)
+  assert.deepEqual(reduce(refused, sheet(Q)).queue, [`${Q}:Q1`])
+  assert.deepEqual(roundOfA(abort(refused)), roundOfA(graded))
+})

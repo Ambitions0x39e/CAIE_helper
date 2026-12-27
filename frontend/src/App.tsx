@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Download, LayoutGrid, Pencil, Settings, Target } from 'lucide-react'
 import { BRIDGE_ABSENT, bridge } from './lib/bridge'
 import { COMMANDS, type Intent } from './lib/commands'
+import { SittingHost, closeSitting } from './sitting/host'
 import { DownloadTab } from './tabs/download'
 import { ManageTab } from './tabs/manage'
 import { MarkTab } from './tabs/mark'
@@ -44,9 +45,10 @@ export default function App() {
   const index = TABS.findIndex((t) => t.id === tab)
 
   const go = (id: TabId) => {
-    // The preview covers the content area, so a tab switched under it would
-    // look like the click did nothing.
+    // Both cover the content area, so a tab switched under them would look
+    // like the click did nothing.
     closePreview()
+    closeSitting()
     setDir(TABS.findIndex((t) => t.id === id) > index ? 1 : -1)
     setTab(id)
   }
@@ -163,6 +165,8 @@ export default function App() {
 
       <CommandPalette open={palette} onClose={() => setPalette(false)} onRun={run} />
 
+      {/* Ahead of the preview, which opens over it. */}
+      <SittingHost navigate={run} />
       <PdfPreviewHost />
 
       {/* One host for the whole app: what just happened is said in the same

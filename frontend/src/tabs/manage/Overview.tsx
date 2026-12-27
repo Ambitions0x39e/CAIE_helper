@@ -4,6 +4,7 @@ import { paperDigit, subjectGlyph } from '../../lib/papers'
 import { bySyllabus, localDay, stats, tally, type Tally } from '../../lib/sittings'
 import type { Sitting, SyllabusConfig, Trend } from '../../lib/types'
 import { useSittings } from '../../lib/useSittings'
+import { openSitting } from '../../sitting/host'
 import { BackButton } from '../../ui/BackButton'
 import { Donut } from '../../ui/Donut'
 import { Glyph } from '../../ui/Glyph'
@@ -315,7 +316,13 @@ function SyllabusDetail({
             </thead>
             <tbody>
               {attempts.map((r) => (
-                <tr key={r.sitting_id} className="tabular-nums">
+                <tr
+                  key={r.sitting_id}
+                  onClick={(e) =>
+                    openSitting(r.sitting_id, e.currentTarget.getBoundingClientRect())
+                  }
+                  className="cursor-default tabular-nums hover:bg-raised"
+                >
                   <td className="py-1.5 pr-4">{r.source}</td>
                   <td className="py-1.5 pr-4 text-right">
                     {r.score_raw}/{r.score_total}

@@ -11,9 +11,16 @@ const KINDS = [
   { id: 'ms', label: 'MS' },
 ] as const
 
+/** A paper's own PDFs, or the one handed in for a sitting. */
+type Shown = PdfKind | 'answer'
+
+const LABELS: Record<Shown, string> = { qp: 'QP', ms: 'MS', answer: '答卷' }
+
 interface Request {
-  paperId: string
-  kind: PdfKind
+  /** The paper's id; for an answer, the sitting's. */
+  id: string
+  title: string
+  kind: Shown
   origin: DOMRect | null
 }
 
@@ -22,7 +29,15 @@ interface Request {
 let deliver: ((request: Request | null) => void) | null = null
 
 export function openPreview(paperId: string, kind: PdfKind, origin: DOMRect | null = null): void {
-  deliver?.({ paperId, kind, origin })
+  deliver?.({ id: paperId, title: paperId, kind, origin })
+}
+
+export function openAnswer(
+  sittingId: string,
+  title: string,
+  origin: DOMRect | null = null,
+): void {
+  deliver?.({ id: sittingId, title, kind: 'answer', origin })
 }
 
 export function closePreview(): void {
@@ -55,8 +70,9 @@ export function PdfPreviewHost() {
     <Overlay open={request !== null} origin={shown?.origin} onClose={close}>
       {shown && (
         <Preview
-          key={shown.paperId}
-          paperId={shown.paperId}
+          key={shown.id}
+          id={shown.id}
+          title={shown.title}
           kind={shown.kind}
           onKind={(kind) => setRequest({ ...shown, kind })}
           onClose={close}
@@ -67,17 +83,19 @@ export function PdfPreviewHost() {
 }
 
 function Preview({
-  paperId,
+  id,
+  title,
   kind,
   onKind,
   onClose,
 }: {
-  paperId: string
-  kind: PdfKind
+  id: string
+  title: string
+  kind: Shown
   onKind: (kind: PdfKind) => void
   onClose: () => void
 }) {
-  const [docs, setDocs] = useState<Partial<Record<PdfKind, string>>>({})
+  const [docs, setDocs] = useState<Partial<Record<Shown, string>>>({})
   const [kinds, setKinds] = useState<PdfKind[]>([])
   const urls = useRef<string[]>([])
 
@@ -86,7 +104,11 @@ function Preview({
     let live = true
     void (async () => {
       try {
-        const r = await (await api()).paper_pdf(paperId, kind)
+        const a = await api()
+        const r =
+          kind === 'answer'
+            ? { ...(await a.answer_pdf(id)), kinds: [] }
+            : await a.paper_pdf(id, kind)
         if (!live) return
         if (!r.success) throw new Error(r.error ?? '打开失败')
         const url = blobUrl(r.data)
@@ -102,10 +124,10 @@ function Preview({
     return () => {
       live = false
     }
-    // Only the paper and the kind can ask for a file; `docs` changing is the
+    // Only the id and the kind can ask for a file; `docs` changing is the
     // answer arriving, and onClose is a new closure on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paperId, kind])
+  }, [id, kind])
 
   useEffect(
     () => () => {
@@ -119,8 +141,8 @@ function Preview({
     <div className="flex h-full flex-col gap-4">
       <div className="flex items-center gap-3">
         <BackButton onClick={onClose} />
-        <span className="text-section font-bold tabular-nums">{paperId}</span>
-        {kinds.length > 1 && (
+        <span className="text-section font-bold tabular-nums">{title}</span>
+        {kind !== 'answer' && kinds.length > 1 && (
           <div className="ml-auto">
             <SegmentedStrip items={KINDS} value={kind} onChange={onKind} />
           </div>
@@ -130,17 +152,14 @@ function Preview({
       {/* Both stay loaded once opened, so going from QP to MS and back returns
           to the page that was being read. */}
       <div className="relative min-h-0 flex-1 overflow-hidden rounded-ui border border-hairline">
-        {KINDS.map(
-          ({ id, label }) =>
-            docs[id] && (
-              <iframe
-                key={id}
-                title={`${paperId} ${label}`}
-                src={docs[id]}
-                className={`absolute inset-0 size-full ${id === kind ? '' : 'invisible'}`}
-              />
-            ),
-        )}
+        {(Object.keys(docs) as Shown[]).map((k) => (
+          <iframe
+            key={k}
+            title={`${title} ${LABELS[k]}`}
+            src={docs[k]}
+            className={`absolute inset-0 size-full ${k === kind ? '' : 'invisible'}`}
+          />
+        ))}
       </div>
     </div>
   )

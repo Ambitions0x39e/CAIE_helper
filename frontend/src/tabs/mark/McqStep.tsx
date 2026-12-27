@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { api } from '../../lib/bridge'
 import { reloadSittings } from '../../lib/useSittings'
+import { openSitting } from '../../sitting/host'
 import { Button } from '../../ui/Button'
 import { Metric } from '../../ui/Metric'
 import { TextInput } from '../../ui/TextInput'
@@ -40,9 +41,13 @@ export function McqStep({ analysis, run }: { analysis: Analysis; run: Run }) {
   }
 
   const score = async () => {
-    const r = await (await api()).score_mcq(manual)
-    if (r.success) patchMcq({ scored: r })
-    else notify('bad', `打分失败：${r.error ?? ''}`)
+    try {
+      const r = await (await api()).score_mcq(manual)
+      if (r.success) patchMcq({ scored: r })
+      else notify('bad', `打分失败：${r.error ?? ''}`)
+    } catch (err) {
+      notify('bad', `打分失败：${why(err)}`)
+    }
   }
 
   const confirm = async () => {
@@ -50,8 +55,11 @@ export function McqStep({ analysis, run }: { analysis: Analysis; run: Run }) {
     try {
       const sittingId = targetFor(run, paperId)?.sittingId ?? null
       const r = await (await api()).confirm_mcq(paperId, manual, sittingId)
-      if (r.success) recorded(paperId)
       notify(r.success ? 'ok' : 'bad', r.success ? '分数已记录' : `记录失败：${r.error ?? ''}`)
+      if (r.success) {
+        recorded(paperId)
+        if (r.sitting_id) openSitting(r.sitting_id)
+      }
     } catch (err) {
       notify('bad', `记录失败：${why(err)}`)
     } finally {

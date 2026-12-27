@@ -8,6 +8,7 @@ import { Select } from '../../ui/Select'
 import { StepButton } from '../../ui/StepButton'
 import { TextInput } from '../../ui/TextInput'
 import { notify } from '../../ui/Toast'
+import { why } from './run'
 import { type ParseProgress, begin, nextProgress, parseSteps } from './stage'
 import type { Analysis } from './types'
 
@@ -55,8 +56,11 @@ function parsedSummary(a: Analysis): string {
 
 export function SetupStep({
   analysis,
+  wanted,
 }: {
   analysis: Analysis | null
+  /** The paper to start on; '' leaves the choice open. */
+  wanted: string
 }) {
   const [papers, setPapers] = useState<PaperRecord[]>([])
   const [source, setSource] = useState<Source>('downloaded')
@@ -78,19 +82,29 @@ export function SetupStep({
   /** The answer paper this step will parse: the one just picked, or — after a
    * reload — the one the stored analysis was made against. The analysis lives
    * on the Python side and outlives the page, so the file the user chose has
-   * to be read back off it rather than left in local state that does not. */
-  const answerPdf = answerPath || analysis?.answer_path || ''
+   * to be read back off it rather than left in local state that does not. An
+   * analysis of another paper than the one asked for has the wrong answers. */
+  const stored = wanted === '' || analysis?.paper_id === wanted ? analysis?.answer_path : null
+  const answerPdf = answerPath || stored || ''
 
   useEffect(() => {
     api()
       .then((a) => a.papers())
-      .then((list) => setPapers(list.filter((p) => p.ms_path)))
-      .catch(() => setPapers([]))
+      .catch((): PaperRecord[] => [])
+      .then((list) => {
+        const usable = list.filter((p) => p.ms_path)
+        setPapers(usable)
+        if (wanted === '') return
+        if (usable.some((p) => p.paper_id === wanted)) {
+          setSyllabus(syllabusIdOf(wanted))
+          setPaperId(wanted)
+        } else setSource('upload')
+      })
     api()
       .then((a) => a.grader_settings())
       .then((s) => setGraderReady(s.configured))
       .catch(() => setGraderReady(false))
-  }, [])
+  }, [wanted])
 
   // Subscribed for the component's life rather than per run: the parse pushes
   // its first progress event before start_analysis has even returned.
@@ -160,18 +174,21 @@ export function SetupStep({
     setBusy(true)
     setProgress(begin(answerPdf !== ''))
     const page = Number(startPage)
-    const r = await (await api()).start_analysis(
-      msPath,
-      type,
-      answerPdf || null,
-      startPage !== '' && Number.isFinite(page) ? page : null,
-      force,
-    )
-    if (!r.success) {
+    try {
+      const r = await (await api()).start_analysis(
+        msPath,
+        type,
+        answerPdf || null,
+        startPage !== '' && Number.isFinite(page) ? page : null,
+        force,
+      )
+      if (r.success) return
       notify('bad', `解析失败：${r.error ?? ''}`)
-      setProgress((p) => ({ ...p, failed: true }))
-      setBusy(false)
+    } catch (err) {
+      notify('bad', `解析失败：${why(err)}`)
     }
+    setProgress((p) => ({ ...p, failed: true }))
+    setBusy(false)
   }
 
   return (
