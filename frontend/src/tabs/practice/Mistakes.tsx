@@ -84,11 +84,17 @@ function TopicPicker({
       value={record.topic_id ?? NONE}
       onChange={async (value) => {
         setOpen(false)
-        await (await api()).retag_mistake(
-          record.paper_id,
-          record.question_id,
-          value === NONE ? null : value,
-        )
+        try {
+          const r = await (await api()).retag_mistake(
+            record.paper_id,
+            record.question_id,
+            value === NONE ? null : value,
+          )
+          if (!r.success) notify('bad', r.error ?? '保存失败')
+        } catch (err) {
+          notify('bad', `保存失败：${why(err)}`)
+        }
+        // A refused change can still have written part of it.
         onDone()
       }}
       options={[
@@ -101,6 +107,8 @@ function TopicPicker({
 
 export function Mistakes({ intent }: { intent?: Intent | null }) {
   const [records, setRecords] = useState<MistakeRecord[] | null>(null)
+  /** Why the last read failed; '' once one succeeds. */
+  const [unread, setUnread] = useState('')
   const [view, setView] = useState<ViewId>('paper')
   const [keys, setKeys] = useState<ReadonlySet<string>>(new Set())
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(new Set())
@@ -118,8 +126,16 @@ export function Mistakes({ intent }: { intent?: Intent | null }) {
   const load = () =>
     api()
       .then((a) => a.mistakes())
-      .then(setRecords)
-      .catch(() => setRecords([]))
+      .then((list) => {
+        setRecords(list)
+        setUnread('')
+      })
+      .catch((err) => {
+        const said = `读不了错题：${why(err)}`
+        setUnread(said)
+        // The list from the last read stays up, so this has no place on the page.
+        if (records) notify('bad', said)
+      })
 
   useEffect(() => {
     load()
@@ -233,7 +249,11 @@ export function Mistakes({ intent }: { intent?: Intent | null }) {
   }
 
   if (records === null) {
-    return <div className="text-caption text-muted">读取中…</div>
+    return unread ? (
+      <div className="text-caption text-bad">{unread}</div>
+    ) : (
+      <div className="text-caption text-muted">读取中…</div>
+    )
   }
 
   if (records.length === 0) {

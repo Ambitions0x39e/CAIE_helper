@@ -64,7 +64,10 @@ export function SetupStep({
   wanted: string
 }) {
   const { analysis } = run
-  const [papers, setPapers] = useState<PaperRecord[]>([])
+  /** Null until the library has been read. */
+  const [papers, setPapers] = useState<PaperRecord[] | null>(null)
+  /** Why it could not be; '' when it could. */
+  const [unread, setUnread] = useState('')
   const [source, setSource] = useState<Source>('downloaded')
   const [syllabus, setSyllabus] = useState('')
   const [paperId, setPaperId] = useState('')
@@ -84,10 +87,10 @@ export function SetupStep({
   useEffect(() => {
     api()
       .then((a) => a.papers())
-      .catch((): PaperRecord[] => [])
       .then((list) => {
         const usable = list.filter((p) => p.ms_path)
         setPapers(usable)
+        setUnread('')
         if (wanted === '') return
         // A sitting spells the id in lowercase; the library row may not.
         const row = usable.find((p) => p.paper_id.toLowerCase() === wanted.toLowerCase())
@@ -96,6 +99,7 @@ export function SetupStep({
           setPaperId(row.paper_id)
         } else setSource('upload')
       })
+      .catch((err) => setUnread(`读不了卷子：${why(err)}`))
     api()
       .then((a) => a.grader_settings())
       .then((s) => setGraderReady(s.configured))
@@ -124,12 +128,12 @@ export function SetupStep({
   /** Subject first, then the papers under it: a subject with forty papers
    * should not bury one with two. */
   const codes = useMemo(
-    () => [...new Set(papers.map((p) => syllabusIdOf(p.paper_id)))].sort(),
+    () => [...new Set((papers ?? []).map((p) => syllabusIdOf(p.paper_id)))].sort(),
     [papers],
   )
   const filtered = useMemo(
     () =>
-      papers
+      (papers ?? [])
         .filter((p) => syllabusIdOf(p.paper_id) === (syllabus || codes[0]))
         .map((p) => p.paper_id)
         .sort(comparePaperIds),
@@ -137,7 +141,7 @@ export function SetupStep({
   )
 
   const chosenId = filtered.includes(paperId) ? paperId : (filtered[0] ?? '')
-  const chosen = papers.find((p) => p.paper_id === chosenId)
+  const chosen = papers?.find((p) => p.paper_id === chosenId)
   const msPath = source === 'upload' ? uploadPath : (chosen?.ms_path ?? '')
 
   /** The answer paper this step will parse: the one just picked, or — after a
@@ -219,7 +223,9 @@ export function SetupStep({
         </div>
 
         {source === 'downloaded' ? (
-          papers.length === 0 ? (
+          unread ? (
+            <div className="text-body text-bad">{unread}</div>
+          ) : papers === null ? null : papers.length === 0 ? (
             <div className="text-body text-muted">
               已下载的试卷里没有带 Mark Scheme 的
             </div>

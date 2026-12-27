@@ -69,14 +69,19 @@ export async function exportAnswers(exportId: string): Promise<void> {
 
 export function Exports({ navigate }: { navigate?: (intent: Intent) => void }) {
   const [records, setRecords] = useState<ExportRecord[] | null>(null)
+  /** Why they could not be read; '' when they could. */
+  const [unread, setUnread] = useState('')
   const [mailReady, setMailReady] = useState(false)
   const sittings = useSittings()
 
   useEffect(() => {
     api()
       .then((a) => a.exports())
-      .then(setRecords)
-      .catch(() => setRecords([]))
+      .then((list) => {
+        setRecords(list)
+        setUnread('')
+      })
+      .catch((err) => setUnread(`读不了导出记录：${why(err)}`))
     api()
       .then((a) => a.mail_ready())
       .then(setMailReady)
@@ -88,6 +93,9 @@ export function Exports({ navigate }: { navigate?: (intent: Intent) => void }) {
     notify(r.success ? 'ok' : 'bad', r.success ? `已发送 ${id}` : (r.error ?? '发送失败'))
   }
 
+  if (unread) {
+    return <div className="text-caption text-bad">{unread}</div>
+  }
   if (records === null) {
     return <div className="text-caption text-muted">读取中…</div>
   }
