@@ -184,11 +184,74 @@ def test_a_score_above_the_maximum_changes_nothing(book: Book) -> None:
     assert _tables(book) == before
 
 
-def test_an_unreadable_table_stops_the_write(book: Book, tmp_path: Path) -> None:
-    (tmp_path / "mistakes.csv").write_text("paper_id\nx\n", encoding="utf-8")
+@pytest.mark.parametrize("table", ["sittings", "attempts", "mistakes"])
+def test_an_unreadable_table_stops_the_write(
+    book: Book, tmp_path: Path, table: str,
+) -> None:
+    (tmp_path / f"{table}.csv").write_text("paper_id\nx\n", encoding="utf-8")
+    before = [p.read_bytes() for p in sorted(tmp_path.glob("*.csv"))]
     with pytest.raises(ValueError):
         _run(book, {"Q1": (4, 10)})
-    assert book.sittings.load_all() == [] and book.attempts.load_all() == []
+    assert [p.read_bytes() for p in sorted(tmp_path.glob("*.csv"))] == before
+
+
+def test_a_write_cut_short_leaves_a_sitting_to_delete(
+    book: Book, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def locked(*_: object) -> None:
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(book.mistakes, "save_all", locked)
+    with pytest.raises(PermissionError):
+        _run(book, {"Q1": (4, 10)})
+    [sitting] = book.sittings.load_all()
+    assert [a.sitting_id for a in book.attempts.load_all()] == [sitting.sitting_id]
+
+
+def test_a_question_given_twice_counts_once(book: Book) -> None:
+    s = _run(
+        book, {}, attempts=[
+            _attempt("Q1", 4, 10), _attempt("Q2", 5, 10), _attempt("Q1", 10, 10),
+        ],
+        mistakes=[
+            MistakeRecord(
+                paper_id=P, question_id="Q1", score=4, max_score=10, timestamp=NOW,
+            ),
+        ],
+    )
+    assert (s.score_raw, s.score_total) == (15, 20)
+    assert [(a.question_id, a.score) for a in book.attempts.load_all()] == [
+        ("Q1", 10), ("Q2", 5),
+    ]
+    assert book.mistakes.load_all() == []
+
+
+def test_a_practice_sitting_spans_papers(book: Book) -> None:
+    other = "9702_w24_qp_22"
+    s = _run(
+        book, {}, kind="practice", source="20261003-143000-practice", title="Kinetics",
+        attempts=[_attempt("Q1", 4, 10), _attempt("Q1", 8, 10, paper=other)],
+        expected=[(P, "Q1"), (other, "Q1"), (other, "Q2")],
+    )
+    assert (s.kind, s.source, s.title) == (
+        "practice", "20261003-143000-practice", "Kinetics",
+    )
+    assert (s.score_raw, s.score_total, s.missing) == (12, 20, [f"{other}:Q2"])
+    assert [a.paper_id for a in book.attempts.load_all()] == [P, other]
+
+
+def test_clearing_a_topic_and_reclassifying(book: Book) -> None:
+    s = _run(book, {"Q1": (4, 10)})
+    topics = {"8": "Kinetics"}
+    edit_question(book, s.sitting_id, P, "Q1", QuestionEdit(topic_id="8"), topics)
+    edit_question(book, s.sitting_id, P, "Q1", QuestionEdit(topic_id=None), topics)
+    for row in (book.attempts.load_all()[0], book.mistakes.load_all()[0]):
+        assert (row.topic_id, row.topic_name) == (None, None)
+    edit_question(
+        book, s.sitting_id, P, "Q1", QuestionEdit(error_type="concept"), None,
+    )
+    assert book.attempts.load_all()[0].error_type == "concept"
+    assert [m.question_id for m in book.mistakes.load_all()] == ["Q1"]
 
 
 def test_deleting_takes_only_its_own_rows(book: Book) -> None:
@@ -213,7 +276,9 @@ def test_a_paper_id_is_tidied(typed: str) -> None:
     assert entry.paper_id == typed.strip().lower()
 
 
-@pytest.mark.parametrize("typed", ["", "9702", "9702/21/M/J/25", "9702_s25_ms_21"])
+@pytest.mark.parametrize("typed", [
+    "", "9702", "9702/21/M/J/25", "9702_s25_ms_21", "９７０２_s25_qp_21",
+])
 def test_something_that_is_not_a_paper_id_is_refused(typed: str) -> None:
     with pytest.raises(ValidationError):
         ScoreEntry(paper_id=typed, score_raw=1, score_total=2)

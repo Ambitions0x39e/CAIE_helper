@@ -121,8 +121,8 @@ class Sitting(BaseModel):
     title: str
     #: Timezone-aware, so sittings always sort against each other.
     done_at: AwareDatetime
-    score_raw: float = Field(ge=0)
-    score_total: float = Field(gt=0)
+    score_raw: float = Field(ge=0, allow_inf_nan=False)
+    score_total: float = Field(gt=0, allow_inf_nan=False)
     #: Questions that were not graded, ``"9702_s25_qp_21:Q3a"``.
     missing: list[str] = []
     #: The PDF handed in for grading, where it lies; it is not copied.

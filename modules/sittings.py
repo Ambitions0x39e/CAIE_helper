@@ -6,8 +6,9 @@ typed total. A question has one row per ``(sitting_id, paper_id,
 question_id)``, and rows with an empty ``sitting_id`` belong to no sitting.
 
 Every function reads and validates all it needs before its first write, so a
-refused change leaves the three tables as they were. A sitting's rows are
-written before the sitting itself: a deletion cut short can be run again.
+refused change leaves the three tables as they were. No row may name a
+sitting that is not there, or nothing could delete it: a new sitting is written
+before its rows, and a deleted one after them.
 """
 from __future__ import annotations
 
@@ -47,7 +48,7 @@ class ScoreEntry(BaseModel):
     @classmethod
     def paper_id_is_one(cls, v: str) -> str:
         v = v.strip().lower()
-        if not re.fullmatch(r"\d{4}_[msw]\d{2}_qp_\d{1,2}", v):
+        if not re.fullmatch(r"\d{4}_[msw]\d{2}_qp_\d{1,2}", v, re.ASCII):
             raise ValueError(f"不是卷号: {v!r}")
         return v
 
@@ -156,7 +157,9 @@ def record_run(
     others stay. ``expected`` is every (paper, question) there is to grade;
     those without a row are listed as missing.
     """
-    old = book.sittings.get(sitting_id) if sitting_id else None
+    # Read even for a new sitting: an unreadable table must stop the run here.
+    sittings = book.sittings.load_all()
+    old = next((s for s in sittings if s.sitting_id == sitting_id), None)
     sid = old.sitting_id if old else uuid4().hex
     old_attempts = book.attempts.load_all()
     old_mistakes = book.mistakes.load_all()
@@ -173,13 +176,15 @@ def record_run(
         ]
         old = _revised(old, source=source, title=title)
 
-    new_attempts = [_revised(r, sitting_id=sid) for r in attempts]
+    # One row per question: of a question given twice, the last one counts.
+    graded = {_key(r): r for r in (_revised(a, sitting_id=sid) for a in attempts)}
+    lost = {k: r for k, r in graded.items() if r.score < r.max_score}
+    new_mistakes = {_key(r): r for r in (_revised(m, sitting_id=sid) for m in mistakes)}
     # Keyed on the attempts, so a question now at full marks loses its mistake.
-    graded = {_key(r) for r in new_attempts}
-    all_attempts = [r for r in old_attempts if _key(r) not in graded] + new_attempts
-    all_mistakes = [r for r in old_mistakes if _key(r) not in graded] + [
-        _revised(r, sitting_id=sid) for r in mistakes
-    ]
+    all_attempts = [r for r in old_attempts if _key(r) not in graded]
+    all_attempts += graded.values()
+    all_mistakes = [r for r in old_mistakes if _key(r) not in graded]
+    all_mistakes += [r for k, r in new_mistakes.items() if k in lost]
 
     done = {(r.paper_id, r.question_id) for r in all_attempts if r.sitting_id == sid}
     sitting = Sitting.model_validate({
@@ -193,9 +198,11 @@ def record_run(
         "answer_path": answer_path or (old.answer_path if old else ""),
     })
 
+    # The sitting goes first: a write cut short (a CSV held open by Excel) then
+    # leaves one the user can see and delete, not rows that nothing owns.
+    book.sittings.put(sitting)
     book.attempts.save_all(all_attempts)
     book.mistakes.save_all(all_mistakes)
-    book.sittings.put(sitting)
     return sitting
 
 

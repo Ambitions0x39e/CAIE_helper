@@ -54,6 +54,7 @@ def test_delete_removes_one_and_refuses_an_unknown_id(tmp_path):
 
 @pytest.mark.parametrize("over", [
     {"score_raw": 61.0}, {"score_total": 0.0}, {"score_raw": -1.0},
+    {"score_total": float("inf")},
     {"done_at": datetime.datetime(2026, 10, 1)},          # 没有时区
 ])
 def test_an_impossible_sitting_is_refused(over):
