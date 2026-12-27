@@ -1,4 +1,4 @@
-import { localDay } from '../lib/sittings'
+import { localDay, pct } from '../lib/sittings'
 import type { Sitting } from '../lib/types'
 
 /** Sittings of one paper or export, a line each. */
@@ -23,7 +23,7 @@ export function PastSittings({
             {s.score_raw}/{s.score_total}
           </span>
           {s.partial && <span className="text-caption text-muted">部分</span>}
-          <span className="ml-auto">{s.percentage.toFixed(1)}%</span>
+          <span className="ml-auto">{pct(s.percentage)}</span>
         </button>
       ))}
     </div>

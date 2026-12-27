@@ -9,7 +9,7 @@ import { PAPER_ORDERS, type PaperOrder, groupBySyllabus, subjectGlyph } from '..
 import { ringOffsets } from '../../lib/ring'
 import { latestOf, localDay, sittingsOf } from '../../lib/sittings'
 import type { PaperRecord, Sitting, SyllabusConfig } from '../../lib/types'
-import { reloadSittings, useSittings } from '../../lib/useSittings'
+import { useSittings, useSittingsFailed } from '../../lib/useSittings'
 import { openScoreForm, openSitting } from '../../sitting/host'
 import { PastSittings } from '../../sitting/PastSittings'
 import { BackButton } from '../../ui/BackButton'
@@ -45,11 +45,6 @@ interface Action {
   danger?: boolean
   run: (from: DOMRect) => void
 }
-
-type Act = (
-  fn: (a: Awaited<ReturnType<typeof api>>) => Promise<{ success: boolean; error?: string | null }>,
-  ok: string,
-) => void
 
 export function Organize({
   papers,
@@ -102,9 +97,14 @@ export function Organize({
   )
 
   const sittings = useSittings()
-  /** Each paper's latest complete sitting, null when it has none. */
+  const unreadable = useSittingsFailed()
+  /** Each paper's latest complete sitting: null when it has none, undefined
+   * while the sittings are unread. */
   const latest = useMemo(
-    () => new Map(library.map((p) => [p.paper_id, latestOf(sittings ?? [], p.paper_id)])),
+    () =>
+      new Map(
+        library.map((p) => [p.paper_id, sittings ? latestOf(sittings, p.paper_id) : undefined]),
+      ),
     [library, sittings],
   )
 
@@ -112,8 +112,9 @@ export function Organize({
     () => (hideCompleted ? library.filter((p) => !latest.get(p.paper_id)) : library),
     [library, latest, hideCompleted],
   )
-  /** Not known yet what to list: hiding the completed takes the sittings too. */
-  const loading = papers === null || (hideCompleted && sittings === null)
+  /** Not known yet what to list: hiding the completed takes the sittings too.
+   * If they cannot be read, every paper is listed. */
+  const loading = papers === null || (hideCompleted && sittings === null && !unreadable)
 
   const bands = useMemo(() => groupBySyllabus(shown, PAPER_ORDERS[order]), [shown, order])
   /** The 详细信息 rows: the bands laid end to end, so both layouts share one order. */
@@ -133,14 +134,16 @@ export function Organize({
   const viewed = library.find((p) => p.paper_id === viewing) ?? null
   const pendingDelete = library.find((p) => p.paper_id === deleting) ?? null
 
-  const call: Act = (fn, ok) => {
+  const call = (
+    fn: (a: Awaited<ReturnType<typeof api>>) => Promise<{ success: boolean; error?: string | null }>,
+    ok: string,
+  ) => {
     void (async () => {
       try {
         const result = await fn(await api())
         if (result.success) {
           notify('ok', ok)
           reload()
-          void reloadSittings()
         } else {
           notify('bad', result.error ?? '操作失败')
         }
@@ -322,7 +325,7 @@ export function Organize({
                     <IconCell
                       key={p.paper_id}
                       paper={p}
-                      latest={latest.get(p.paper_id) ?? null}
+                      latest={latest.get(p.paper_id)}
                       glyph={subjectGlyph(names.get(code))}
                       actions={actionsOf(p)}
                     />
@@ -359,7 +362,6 @@ export function Organize({
           current && (
             <PaperDetail
               paper={current}
-              latest={latest.get(current.paper_id) ?? null}
               past={sittingsOf(sittings ?? [], current.paper_id)}
               actions={actionsOf(current)}
               onClose={() => setSelected(null)}
@@ -410,7 +412,7 @@ function SubjectHeading({
 const CELL = 96
 const CIRCLE = 34
 /** Centre to centre around the ring. Six at this spacing, the most an icon
- * offers, just fill the square. */
+ * offers, reach a little past the square's sides and stay inside the cell. */
 const RING_SPACING = 36
 
 /** One paper as an icon. Clicking the icon turns that same square into a
@@ -423,12 +425,13 @@ function IconCell({
   actions,
 }: {
   paper: PaperRecord
-  latest: Sitting | null
+  latest: Sitting | null | undefined
   glyph: string
   actions: Action[]
 }) {
   const [open, setOpen] = useState(false)
-  const done = latest !== null
+  // Unread is neither sat nor unsat.
+  const tone = latest === undefined ? 'text-ink' : latest ? 'text-ok' : 'text-muted'
   // Seven do not fit the square, and the QP's preview switches to the MS.
   const offered = paper.qp_path ? actions.filter((a) => a.key !== 'ms') : actions
   const ring = ringOffsets(offered.length, RING_SPACING)
@@ -474,7 +477,7 @@ function IconCell({
             ))}
           </div>
         ) : (
-          <PaperGlyph name={glyph} className={`size-15 ${done ? 'text-ok' : 'text-muted'}`} />
+          <PaperGlyph name={glyph} className={`size-15 ${tone}`} />
         )}
       </div>
       <div className="mt-0.5 text-center text-body tabular-nums">{paper.paper_id}</div>
@@ -494,7 +497,7 @@ function DetailList({
   actionsOf,
 }: {
   shown: PaperRecord[]
-  latest: ReadonlyMap<string, Sitting | null>
+  latest: ReadonlyMap<string, Sitting | null | undefined>
   selected: string | null
   onSelect: (id: string, from: DOMRect) => void
   actionsOf: (p: PaperRecord) => Action[]
@@ -562,13 +565,11 @@ function DetailList({
  * with it. */
 function PaperDetail({
   paper,
-  latest,
   past,
   actions,
   onClose,
 }: {
   paper: PaperRecord
-  latest: Sitting | null
   past: Sitting[]
   actions: Action[]
   onClose: () => void
@@ -596,18 +597,8 @@ function PaperDetail({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 tabular-nums">
-        {latest && (
-          <>
-            <span className="text-title font-semibold">
-              {latest.score_raw}/{latest.score_total}
-            </span>
-            <span className="text-section font-semibold">{latest.percentage.toFixed(1)}%</span>
-          </>
-        )}
-        <span className="text-caption text-muted">
-          GoodNotes {paper.sent_to_gn ? '已发送' : '未发送'}
-        </span>
+      <div className="text-caption text-muted">
+        GoodNotes {paper.sent_to_gn ? '已发送' : '未发送'}
       </div>
 
       {past.length > 0 && (

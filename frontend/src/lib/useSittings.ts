@@ -32,6 +32,7 @@ export async function reloadSittings(): Promise<void> {
     if (mine !== latest) return
     if (!failed) notify('bad', `读不了成绩：${err instanceof Error ? err.message : err}`)
     failed = true
+    for (const l of listeners) l()
   }
 }
 
@@ -41,4 +42,9 @@ export function useSittings(): Sitting[] | null {
     if (list === null || failed) void reloadSittings()
   }, [])
   return useSyncExternalStore(subscribe, snapshot)
+}
+
+/** Whether the last load failed: a null list is then not on its way. */
+export function useSittingsFailed(): boolean {
+  return useSyncExternalStore(subscribe, () => failed)
 }

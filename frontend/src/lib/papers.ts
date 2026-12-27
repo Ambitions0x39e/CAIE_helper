@@ -43,6 +43,13 @@ export function subjectGlyph(syllabusName: string | undefined): string {
   return FALLBACK_GLYPH
 }
 
+/** The question paper id *typed* spells, or '' when it is not a whole one.
+ * The same rule as `modules.sittings.tidy_paper_id`. */
+export function paperIdIn(typed: string): string {
+  const id = typed.trim().toLowerCase()
+  return /^\d{4}_[msw]\d{2}_qp_\d{1,2}$/.test(id) ? id : ''
+}
+
 /** `9702_s24_qp_11` → `9702`. */
 export function syllabusIdOf(paperId: string): string {
   return paperId.slice(0, 4)

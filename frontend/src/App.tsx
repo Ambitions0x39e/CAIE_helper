@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Download, House, LayoutGrid, Pencil, Settings, Target } from 'lucide-react'
 import { BRIDGE_ABSENT, bridge } from './lib/bridge'
 import { COMMANDS, type Intent } from './lib/commands'
+import { paperIdIn } from './lib/papers'
 import { SittingHost, closeSitting, openScoreForm } from './sitting/host'
 import { DownloadTab } from './tabs/download'
 import { ManageTab } from './tabs/manage'
@@ -63,8 +64,7 @@ export default function App() {
     if (next.form === 'score') {
       // The palette hands over whatever digits were typed; only a whole paper
       // id goes into the form.
-      const typed = next.param ?? ''
-      openScoreForm(/^\d{4}_[msw]\d{2}_qp_\d{1,2}$/.test(typed) ? typed : '')
+      openScoreForm(paperIdIn(next.param ?? ''))
       return
     }
     if (next.tab !== undefined) go(next.tab)

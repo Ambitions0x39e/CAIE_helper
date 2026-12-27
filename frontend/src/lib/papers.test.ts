@@ -10,6 +10,7 @@ import {
   comparePaperIds,
   groupBySyllabus,
   paperDigit,
+  paperIdIn,
   subjectGlyph,
   syllabusIdOf,
 } from './papers.ts'
@@ -139,4 +140,11 @@ describe('groupBySyllabus', () => {
       ],
     )
   })
+})
+
+test('只认完整的卷号', () => {
+  assert.equal(paperIdIn(' 9702_S25_QP_21 '), '9702_s25_qp_21')
+  for (const typed of ['', '9702', '9702_s25', '9702_s25_ms_21', '9702_s25_qp_21 12']) {
+    assert.equal(paperIdIn(typed), '')
+  }
 })
