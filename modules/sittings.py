@@ -164,8 +164,10 @@ def record_run(
     old_attempts = book.attempts.load_all()
     old_mistakes = book.mistakes.load_all()
 
-    if old and old.kind == "paper" and old.source != source:
-        # The paper id was corrected: the whole sitting moves with it.
+    if old and old.kind == "paper":
+        # A paper sitting's rows follow its paper id, which may be corrected.
+        # Not only when ``old.source`` differs: a write cut short leaves the
+        # sitting under the new id and rows under the old one.
         old_attempts = [
             _revised(r, paper_id=source) if r.sitting_id == sid else r
             for r in old_attempts

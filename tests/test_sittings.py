@@ -208,6 +208,26 @@ def test_a_write_cut_short_leaves_a_sitting_to_delete(
     assert [a.sitting_id for a in book.attempts.load_all()] == [sitting.sitting_id]
 
 
+@pytest.mark.parametrize("table", ["attempts", "mistakes"])
+def test_a_cut_short_correction_can_be_retried(
+    book: Book, monkeypatch: pytest.MonkeyPatch, table: str,
+) -> None:
+    s = _run(book, {"Q1": (4, 10)})
+    fixed = "9702_s25_qp_22"
+
+    def locked(*_: object) -> None:
+        raise PermissionError("locked")
+
+    with monkeypatch.context() as m:
+        m.setattr(getattr(book, table), "save_all", locked)
+        with pytest.raises(PermissionError):
+            _run(book, {"Q1": (4, 10)}, paper=fixed, sitting_id=s.sitting_id)
+    again = _run(book, {"Q1": (4, 10)}, paper=fixed, sitting_id=s.sitting_id)
+    assert (again.score_raw, again.score_total) == (4, 10)
+    assert [a.paper_id for a in book.attempts.load_all()] == [fixed]
+    assert [r.paper_id for r in book.mistakes.load_all()] == [fixed]
+
+
 def test_a_question_given_twice_counts_once(book: Book) -> None:
     s = _run(
         book, {}, attempts=[
