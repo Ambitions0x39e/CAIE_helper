@@ -5,11 +5,12 @@ import { type Intent, read as stored, write } from '../../lib/commands'
 import { keep } from '../../lib/kept'
 import { lostByTopic } from '../../lib/mistakes'
 import { syllabusIdOf } from '../../lib/papers'
-import { bySyllabus, gradedAs, latestOf, localDay, pct, stats } from '../../lib/sittings'
+import { bySyllabus, gradedAs, latestOf, localDay, pct, stats, tally } from '../../lib/sittings'
 import type { ExportRecord, MistakeRecord, PaperRecord, SyllabusConfig } from '../../lib/types'
 import { useSittings } from '../../lib/useSittings'
 import { openScoreForm, openSitting } from '../../sitting/host'
 import { Button } from '../../ui/Button'
+import { Donut } from '../../ui/Donut'
 import { Overlay } from '../../ui/Overlay'
 import { openPreview } from '../../ui/PdfPreview'
 import { notify } from '../../ui/Toast'
@@ -17,6 +18,7 @@ import { why } from '../mark/run'
 import { handBack } from '../practice/Exports'
 import { SyllabusDetail } from './SyllabusPanel'
 
+const DONUT_SIZE = 128
 /** How many rows a list on this page gets. */
 const ROWS = 4
 /** The exports kept off this page, by id. 练习 › 导出记录 lists them all. */
@@ -30,7 +32,7 @@ const NARROW = { flex: '1 1 18rem' }
  * the text on both sides, so the text itself stays on the page's edge. */
 const LINE = 'relative isolate flex w-full items-center border-t border-hairline text-left tabular-nums'
 const ROW =
-  `${LINE} h-10 gap-4 before:absolute before:-inset-x-3 before:inset-y-0 before:-z-10 ` +
+  `${LINE} h-9 gap-4 before:absolute before:-inset-x-3 before:inset-y-0 before:-z-10 ` +
   'before:rounded-ui before:transition-colors enabled:hover:before:bg-raised'
 
 /** A column of figures; the headings above share the width. */
@@ -131,8 +133,6 @@ export function OverviewTab({ navigate }: { navigate: (intent: Intent) => void }
     () => new Map(syllabuses.map((s) => [s.syllabus_id, s.name])),
     [syllabuses],
   )
-  /** Without the level in brackets: the code beside it already says which. */
-  const subject = (id: string) => names.get(id)?.replace(/\s*\(.*\)$/, '')
   const groups = useMemo(() => bySyllabus(sittings), [sittings])
   const total = stats(sittings)
   const waiting = exports.filter(
@@ -157,18 +157,15 @@ export function OverviewTab({ navigate }: { navigate: (intent: Intent) => void }
 
   return (
     <div className="mx-auto max-w-[88rem]">
-      <div className="flex flex-wrap items-end justify-between gap-x-12 gap-y-6 pb-7">
+      <div className="flex flex-wrap items-center justify-between gap-x-12 gap-y-5 pb-5">
         {total && (
-          <div className="flex flex-wrap items-end gap-x-12 gap-y-4">
-            <div>
-              <div className="text-caption text-muted">平均</div>
-              <div className="mt-2 flex items-baseline font-medium tabular-nums">
-                <span className="text-[76px] leading-[0.8] tracking-[-0.045em]">
-                  {total.average.toFixed(1)}
-                </span>
-                <span className="ml-1.5 text-title text-muted">%</span>
-              </div>
-            </div>
+          <div className="flex flex-wrap items-center gap-x-12 gap-y-4">
+            <Donut
+              tally={tally(sittings)}
+              size={DONUT_SIZE}
+              value={pct(total.average)}
+              label="平均"
+            />
             <Figure label="最近" value={pct(total.latest)} />
             <Figure label="最高" value={pct(total.best)} />
             <Figure label="整卷" value={String(total.count)} />
@@ -186,9 +183,9 @@ export function OverviewTab({ navigate }: { navigate: (intent: Intent) => void }
         </div>
       </div>
 
-      <div className="flex flex-wrap items-start gap-x-14 gap-y-8 border-t border-hairline-strong pt-6">
+      <div className="flex flex-wrap items-start gap-x-14 gap-y-7 border-t border-hairline-strong pt-5">
         {(groups.length > 0 || losses.length > 0 || undone.length > 0) && (
-          <div className="min-w-0 space-y-8" style={WIDE}>
+          <div className="min-w-0 space-y-7" style={WIDE}>
             {groups.length > 0 && (
               <Section
                 title="科目"
@@ -215,7 +212,7 @@ export function OverviewTab({ navigate }: { navigate: (intent: Intent) => void }
                       className={ROW}
                     >
                       <span className="flex min-w-0 flex-1 items-baseline gap-2.5">
-                        <span className="truncate text-subhead">{subject(id) ?? id}</span>
+                        <span className="truncate text-subhead">{names.get(id) ?? id}</span>
                         {names.has(id) && (
                           <span className="shrink-0 text-caption text-faint">{id}</span>
                         )}
@@ -230,7 +227,7 @@ export function OverviewTab({ navigate }: { navigate: (intent: Intent) => void }
               </Section>
             )}
 
-            <div className="flex flex-wrap gap-x-14 gap-y-8 empty:hidden">
+            <div className="flex flex-wrap gap-x-14 gap-y-7 empty:hidden">
               {losses.length > 0 && (
                 <div className="min-w-0 flex-[1_1_16rem]">
                   <Section title="丢分最多">
@@ -275,7 +272,7 @@ export function OverviewTab({ navigate }: { navigate: (intent: Intent) => void }
                       >
                         <span className="shrink-0">{p.paper_id}</span>
                         <span className="min-w-0 flex-1 truncate text-right text-caption text-faint">
-                          {subject(syllabusIdOf(p.paper_id))}
+                          {names.get(syllabusIdOf(p.paper_id))}
                         </span>
                       </button>
                     ))}
@@ -287,7 +284,7 @@ export function OverviewTab({ navigate }: { navigate: (intent: Intent) => void }
         )}
 
         {(waiting.length > 0 || sittings.length > 0) && (
-          <div className="min-w-0 space-y-8" style={NARROW}>
+          <div className="min-w-0 space-y-7" style={NARROW}>
             {waiting.length > 0 && (
               <Section title="未交回的练习" count={waiting.length}>
                 {waiting.map((r) => (

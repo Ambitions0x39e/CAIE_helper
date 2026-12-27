@@ -204,7 +204,7 @@ config has no in-app editor — `data/syllabus_config.json` is edited by hand.
   sitting and PDF preview hosts, and the overlay root that full-cover panels
   portal into. It opens on 总览.
 - `frontend/src/tabs/<tab>/` — one directory per tab. `overview/` is the page
-  (the average, a row per syllabus, the topics that lost the most marks, the papers not done yet, the exports not handed back — one can be hidden, remembered in localStorage — and the last sittings)
+  (the ring, a row per syllabus, the topics that lost the most marks, the papers not done yet, the exports not handed back — one can be hidden, remembered in localStorage — and the last sittings)
   plus `SyllabusPanel` (one syllabus: `TrendChart`, weak topics that open 专项练习 filled in, tutor note, the scores of its complete whole papers);
   `manage/` splits into `Organize` (卷子, icon / detail layouts), `Sittings`
   (作答记录) and `QuestionView` (看题, opened from a paper, a sitting, a mistake or 仅预览); `practice/` into
