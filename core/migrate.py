@@ -1,16 +1,15 @@
 """Turns a 2.x data directory into the 3.0 layout, once.
 
-2.x keeps a paper's score on its ``data.csv`` row; 3.0 keeps scores in
-``sittings.csv`` and leaves ``data.csv`` the files. Run it before any store is
-created: a store writes an empty file when its own is missing.
+2.x keeps a paper's one score on its ``data.csv`` row; 3.0 keeps every score in
+``sittings.csv``. ``data.csv`` itself is not touched. Run it before any store
+is created: a store writes an empty file when its own is missing.
 
-Everything is read and validated before the first write. ``data.csv`` is
-replaced last, and its old header is what asks for a migration, so one cut
-short at any point is simply run again from the start.
+Everything is read and validated before the first write. ``sittings.csv`` is
+written last, and its absence is what asks for a migration, so one cut short at
+any point is simply run again from the start.
 """
 from __future__ import annotations
 
-import csv
 import itertools
 import os
 import shutil
@@ -35,14 +34,12 @@ from core.storage import (
     _number,
     _read_rows,
     _when,
-    _write_rows,
 )
 
 type _Row = Mapping[str, str | None]
 
-_PAPER_COLUMNS = ["paper_id", "qp_path", "ms_path", "sent_to_gn"]
-#: In the order they are replaced: ``data.csv`` last, as it marks the work done.
-_TABLES = ["mistakes.csv", "attempts.csv", "sittings.csv", "data.csv"]
+#: What 2.x has, and what is backed up.
+_OLD_TABLES = ["data.csv", "attempts.csv", "mistakes.csv"]
 
 #: A run's mistakes and its paper's score were saved one after the other, each
 #: with its own clock reading.
@@ -51,22 +48,15 @@ _SAME_RUN = timedelta(seconds=5)
 
 @dataclass(frozen=True)
 class _OldPaper:
-    files: dict[str, str]
     done_at: datetime | None
     #: None for a paper with no score. Undated, its ``done_at`` is a stand-in.
     sitting: Sitting | None
 
 
 def needs_migration(base: Path) -> bool:
-    """Whether *base* holds a 2.x ``data.csv``: only 2.x has a status column."""
-    path = base / "data.csv"
-    if not path.is_file():
-        return False
-    # Bytes: a file in another encoding still has to be recognised here, for
-    # ``migrate`` to refuse it by name.
-    with path.open("rb") as fh:
-        header = fh.readline().decode("utf-8", errors="replace")
-    return "status" in (cell.strip() for cell in next(csv.reader([header]), []))
+    """Whether *base* holds a library but no ``sittings.csv``, which 2.x never
+    writes."""
+    return (base / "data.csv").is_file() and not (base / "sittings.csv").exists()
 
 
 def migrate(base: Path) -> bool:
@@ -114,11 +104,15 @@ def migrate(base: Path) -> bool:
     mistakes = [m.model_copy(update={"sitting_id": owner(m)}) for m in mistakes]
 
     _back_up(base)
-    staged = {name: base / f"{name}.tmp" for name in _TABLES}
+    # In the order they are put in place: ``sittings.csv`` last, as it marks the
+    # work done.
+    staged = {
+        name: base / f"{name}.tmp"
+        for name in ("mistakes.csv", "attempts.csv", "sittings.csv")
+    }
     MistakeStore(staged["mistakes.csv"]).save_all(mistakes)
     AttemptStore(staged["attempts.csv"]).save_all(attempts)
     SittingStore(staged["sittings.csv"]).save_all(sittings)
-    _write_rows(staged["data.csv"], _PAPER_COLUMNS, [p.files for p in papers])
     for name, path in staged.items():
         os.replace(path, base / name)
     return True
@@ -150,8 +144,7 @@ def _aware(when: datetime) -> datetime:
 
 
 def _old_paper(row: _Row) -> _OldPaper:
-    files = {column: _cell(row, column) for column in _PAPER_COLUMNS}
-    paper_id = files["paper_id"]
+    paper_id = _cell(row, "paper_id")
     if not paper_id:
         raise ValueError("没有卷号")
     status = _cell(row, "status")
@@ -170,7 +163,7 @@ def _old_paper(row: _Row) -> _OldPaper:
             "score_raw": _number(row, "score_raw"),
             "score_total": _number(row, "score_total"),
         })
-    return _OldPaper(files, done_at, sitting)
+    return _OldPaper(done_at, sitting)
 
 
 def _attempt(row: _Row) -> AttemptRecord:
@@ -251,7 +244,7 @@ def _back_up(base: Path) -> None:
     if staged.exists():
         shutil.rmtree(staged)
     staged.mkdir()
-    for name in _TABLES:
+    for name in _OLD_TABLES:
         if (base / name).exists():
             shutil.copy2(base / name, staged / name)
             _flush(staged / name)

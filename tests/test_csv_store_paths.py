@@ -53,15 +53,14 @@ def test_a_paper_is_only_its_files(tmp_path: Path) -> None:
     store.append(paper)
 
     assert store.load_all() == [paper]
-    header = (tmp_path / "data.csv").read_text("utf-8").splitlines()[0]
-    assert header == "paper_id,qp_path,ms_path,sent_to_gn"
+    assert set(paper.model_dump()) == {"paper_id", "qp_path", "ms_path", "sent_to_gn"}
 
 
 def test_unreadable_rows_are_named(tmp_path: Path) -> None:
     store = CSVStore(csv_path=tmp_path / "data.csv")
     store.save_all([PaperRecord(paper_id="9709_w24_qp_41")])
     with (tmp_path / "data.csv").open("a", encoding="utf-8", newline="") as fh:
-        fh.write(",a.pdf,b.pdf,False\r\n")
+        fh.write(",Pending,a.pdf,b.pdf,,,,False,\r\n")
 
     with pytest.raises(ValueError, match=r"data\.csv.*\n第 2 条"):
         store.load_all()

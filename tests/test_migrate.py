@@ -128,16 +128,13 @@ def _content(base: Path) -> list[Any]:
     ]
 
 
-def test_scores_become_sittings_and_papers_keep_only_files(old: Path) -> None:
+def test_scores_become_sittings_and_the_library_stays_as_it_is(old: Path) -> None:
+    library = (old / "data.csv").read_bytes()
     assert migrate(old) is True
     sittings = SittingStore(old / "sittings.csv").load_all()
     assert Counter(s.kind for s in sittings) == {"paper": 3, "practice": 1}
     assert all(s.missing == [] for s in sittings)
-    header = (old / "data.csv").read_text("utf-8").splitlines()[0]
-    assert header == "paper_id,qp_path,ms_path,sent_to_gn"
-    assert [list(r.values()) for r in _paper_rows(old)] == [
-        [r[0], r[2], r[3], r[7]] for r in PAPERS
-    ]
+    assert (old / "data.csv").read_bytes() == library
     scores = {
         s.source: (s.title, s.score_raw, s.score_total, s.done_at)
         for s in sittings if s.kind == "paper"
@@ -286,7 +283,7 @@ def test_running_it_again_does_nothing(old: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "file", ["mistakes.csv", "attempts.csv", "sittings.csv", "data.csv"],
+    "file", ["mistakes.csv", "attempts.csv", "sittings.csv"],
 )
 def test_a_crash_before_the_last_file_can_be_rerun(
     old: Path, monkeypatch: pytest.MonkeyPatch, file: str,
@@ -383,12 +380,13 @@ def test_an_earlier_backup_is_never_overwritten(old: Path) -> None:
     first = snapshot(old / "backup-2.x")
     for path in (old / "backup-2.x").iterdir():
         shutil.copy2(path, old)
+    (old / "sittings.csv").unlink()
     extra = ["9702_m24_qp_22", "Completed", "", "", "40", "60", "", "False",
              DONE_2.isoformat()]
     _write_papers(old, [*PAPERS, extra])
     assert migrate(old) is True
     assert snapshot(old / "backup-2.x") == first
-    assert (old / "backup-2.x-2" / "sittings.csv").exists()
+    assert (old / "backup-2.x-2" / "data.csv").exists()
     assert len(SittingStore(old / "sittings.csv").load_all()) == 5
 
 
@@ -407,4 +405,5 @@ def test_an_empty_directory_is_left_alone(tmp_path: Path) -> None:
 
 def test_a_fresh_install_is_left_alone(tmp_path: Path) -> None:
     CSVStore(tmp_path / "data.csv")
+    SittingStore(tmp_path / "sittings.csv")
     assert migrate(tmp_path) is False

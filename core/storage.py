@@ -25,8 +25,19 @@ from core.models import (
 )
 from core.settings import app_settings
 
-# Canonical column order that matches PaperRecord fields
-_COLUMNS: list[str] = ["paper_id", "qp_path", "ms_path", "sent_to_gn"]
+#: The columns 2.x has, so that it can still open the file. ``PaperRecord`` is
+#: the four about files; ``_copy_scores`` fills in the other five.
+_COLUMNS: list[str] = [
+    "paper_id",
+    "status",
+    "qp_path",
+    "ms_path",
+    "score_raw",
+    "score_total",
+    "percentage",
+    "sent_to_gn",
+    "timestamp",
+]
 
 
 # ---------------------------------------------------------------------------
@@ -41,6 +52,10 @@ _COLUMNS: list[str] = ["paper_id", "qp_path", "ms_path", "sent_to_gn"]
 #: Held while a table is open. Windows will not replace a file another thread
 #: has open for reading.
 _file_lock = threading.Lock()
+
+#: Held from reading ``data.csv`` to writing it back: papers are added on the
+#: download's thread while a score is recorded on another.
+_library_lock = threading.RLock()
 
 
 def _read_rows(path: Path) -> list[dict[str, str | None]]:
@@ -161,6 +176,58 @@ def _load_validated[T: BaseModel](
     return records
 
 
+def _library_row(row: Mapping[str, str | None]) -> dict[str, str]:
+    cells = {column: _cell(row, column) for column in _COLUMNS}
+    # 2.x refuses a file with a blank status.
+    return {**cells, "status": cells["status"] or "Pending"}
+
+
+def _score_cells(sittings: Sequence[Sitting], paper_id: str) -> dict[str, str]:
+    """A paper's score as 2.x keeps it: its latest complete whole sitting."""
+    own = sorted(
+        (
+            s for s in sittings
+            if s.kind == "paper" and not s.partial
+            and s.source.lower() == paper_id.lower()
+        ),
+        key=lambda s: s.done_at,
+    )
+    if not own:
+        return {
+            "status": "Pending", "score_raw": "", "score_total": "",
+            "percentage": "", "timestamp": "",
+        }
+    last = own[-1]
+    return {
+        "status": "Completed",
+        "score_raw": str(last.score_raw),
+        "score_total": str(last.score_total),
+        "percentage": str(last.percentage),
+        "timestamp": last.done_at.isoformat(),
+    }
+
+
+def _copy_scores(
+    library: Path, sittings: Sequence[Sitting], sources: set[str]
+) -> None:
+    """Copy the scores of the papers in *sources* onto their ``data.csv`` rows.
+
+    For 2.x only: nothing here reads them back. So a library that cannot be
+    written, open in Excel say, does not fail the score just recorded; its row
+    is behind until that paper's next score.
+    """
+    wanted = {s.lower() for s in sources}
+    with suppress(OSError, ValueError), _library_lock:
+        rows = [_library_row(r) for r in _read_rows(library)]
+        scored = [
+            {**r, **_score_cells(sittings, r["paper_id"])}
+            if r["paper_id"].lower() in wanted else r
+            for r in rows
+        ]
+        if scored != rows:
+            _write_rows(library, _COLUMNS, scored)
+
+
 class CSVStore:
     """Handles all persistence for PaperRecord objects via a flat CSV file."""
 
@@ -177,34 +244,48 @@ class CSVStore:
         return _load_validated(self._path, PaperRecord, self._row_to_dict)
 
     def save_all(self, records: Sequence[PaperRecord]) -> None:
-        """Validate and overwrite the entire CSV with the given records."""
-        _write_rows(self._path, _COLUMNS, [self._record_to_row(r) for r in records])
+        """Validate and overwrite the entire CSV with the given records. A
+        paper already in it keeps its score cells."""
+        with _library_lock:
+            old = {_cell(r, "paper_id"): r for r in _read_rows(self._path)}
+            _write_rows(self._path, _COLUMNS, [
+                _library_row({**old.get(r.paper_id, {}), **self._record_to_row(r)})
+                for r in records
+            ])
 
     def append(self, record: PaperRecord) -> None:
         """Append a single validated record to the CSV."""
-        existing = self.load_all()
-        if any(r.paper_id == record.paper_id for r in existing):
-            raise ValueError(f"{record.paper_id} 已经在库里了")
-        existing.append(record)
-        self.save_all(existing)
+        with _library_lock:
+            existing = self.load_all()
+            if any(r.paper_id == record.paper_id for r in existing):
+                raise ValueError(f"{record.paper_id} 已经在库里了")
+            self.save_all([*existing, record])
+            # A paper deleted from the library keeps its sittings.
+            sittings = self._path.with_name("sittings.csv")
+            if sittings.exists():
+                with suppress(OSError, ValueError):
+                    scores = SittingStore(sittings).load_all()
+                    _copy_scores(self._path, scores, {record.paper_id})
 
     def update(self, updated: PaperRecord) -> None:
         """Replace the row matching updated.paper_id."""
-        records = self.load_all()
-        for i, r in enumerate(records):
-            if r.paper_id == updated.paper_id:
-                records[i] = updated
-                self.save_all(records)
-                return
+        with _library_lock:
+            records = self.load_all()
+            for i, r in enumerate(records):
+                if r.paper_id == updated.paper_id:
+                    records[i] = updated
+                    self.save_all(records)
+                    return
         raise KeyError(f"paper_id '{updated.paper_id}' not found in store")
 
     def delete(self, paper_id: str) -> None:
         """Remove the row with the given paper_id."""
-        records = self.load_all()
-        filtered = [r for r in records if r.paper_id != paper_id]
-        if len(filtered) == len(records):
-            raise KeyError(f"paper_id '{paper_id}' not found in store")
-        self.save_all(filtered)
+        with _library_lock:
+            records = self.load_all()
+            filtered = [r for r in records if r.paper_id != paper_id]
+            if len(filtered) == len(records):
+                raise KeyError(f"paper_id '{paper_id}' not found in store")
+            self.save_all(filtered)
 
     # ------------------------------------------------------------------
     # Private helpers
@@ -226,13 +307,13 @@ class CSVStore:
         }
 
     @staticmethod
-    def _record_to_row(record: PaperRecord) -> dict[str, Any]:
+    def _record_to_row(record: PaperRecord) -> dict[str, str]:
         """Serialize a PaperRecord to a flat dict of CSV cells."""
         return {
             "paper_id": record.paper_id,
             "qp_path": record.qp_path,
             "ms_path": record.ms_path,
-            "sent_to_gn": record.sent_to_gn,
+            "sent_to_gn": str(record.sent_to_gn),
         }
 
 
@@ -461,7 +542,11 @@ _SITTING_COLUMNS: list[str] = [
 
 
 class SittingStore:
-    """Every scored sitting — ``sittings.csv``, one row per ``sitting_id``."""
+    """Every scored sitting — ``sittings.csv``, one row per ``sitting_id``.
+
+    ``put`` and ``delete`` also bring the score cells of the ``data.csv`` beside
+    it up to date.
+    """
 
     def __init__(self, csv_path: Path = app_settings.sittings_csv) -> None:
         self._path = csv_path
@@ -483,13 +568,16 @@ class SittingStore:
     def put(self, sitting: Sitting) -> None:
         """Replace the sitting with the same id, or append it."""
         records = self.load_all()
+        sources = {sitting.source}
         for i, r in enumerate(records):
             if r.sitting_id == sitting.sitting_id:
+                sources.add(r.source)
                 records[i] = sitting
                 break
         else:
             records.append(sitting)
         self.save_all(records)
+        _copy_scores(self._path.with_name("data.csv"), records, sources)
 
     def delete(self, sitting_id: str) -> None:
         records = self.load_all()
@@ -497,6 +585,8 @@ class SittingStore:
         if len(kept) == len(records):
             raise KeyError(f"sitting_id '{sitting_id}' not found in store")
         self.save_all(kept)
+        gone = {r.source for r in records if r.sitting_id == sitting_id}
+        _copy_scores(self._path.with_name("data.csv"), kept, gone)
 
     @staticmethod
     def _row_to_dict(row: Mapping[str, str | None]) -> dict[str, object]:
