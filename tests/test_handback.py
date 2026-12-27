@@ -332,6 +332,7 @@ def test_handing_back_the_rest_grades_only_the_rest(
     monkeypatch.setattr("app_web.api.push", events.append)
     api.start_handback(_ID, _write(tmp_path, _rebuild(_blank(tmp_path), [0, 1])))
     first = api.confirm_results("")["sitting_id"]
+    api.edit_sitting(first, {"day": "2026-01-05"})
     only_p2 = _write(tmp_path, _rebuild(_blank(tmp_path), [2]))
 
     api.start_handback(_ID, only_p2, first, [f"{_P2}:Q6b"])
@@ -341,6 +342,9 @@ def test_handing_back_the_rest_grades_only_the_rest(
     assert api.confirm_results("")["sitting_id"] == first
     [sitting] = api.sittings()
     assert sitting["missing"] == [f"{_P2}:Q6a"]
+    [done_at] = [s.done_at for s in api._sittings.load_all()]
+    rows = [*api._attempts.load_all(), *api._mistakes.load_all()]
+    assert {r.timestamp for r in rows} == {done_at}
 
 
 def test_a_handback_is_not_written_into_another_exports_sitting(

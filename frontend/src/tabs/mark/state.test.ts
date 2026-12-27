@@ -239,6 +239,21 @@ test('记进这次作答才放掉 target', () => {
   assert.equal(recorded(nowhere, 's2').target, null)
 })
 
+test('从手填的作答批了一部分，另记一次之后放掉 target', () => {
+  const partly = reduce(begin(inForce, 1), sheet(P))
+  assert.equal(into(partly), 's1')
+  const after = recorded(partly, 's2')
+  assert.equal(after.target, null)
+  // Another parse of the same paper does not find it again.
+  assert.equal(into(parsedIn(after, P)), null)
+  // Asked for again from its page while the first round was still open.
+  const asked = parsedIn({ ...partly, target }, P)
+  assert.equal(into(recorded(asked, 's2')), 's1')
+  // The round that started from it was replaced by a hand-back's.
+  const handed = reduce(begin(partly, 1, 'practice'), { ...sheet(P), kind: 'practice' } as JobEvent)
+  assert.equal(into(recorded(handed, 's2')), 's1')
+})
+
 test('没开始成的一轮把上一轮还回来，期间的事不丢', () => {
   const run = reduce(begin(graded, 3), parsed(Q))
   const back = abort(run)

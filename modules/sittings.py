@@ -3,7 +3,9 @@
 A recorded score is a new sitting, unless it names an existing one. A graded
 sitting's score is the sum of its attempt rows; only one with no rows takes a
 typed total. A question has one row per ``(sitting_id, paper_id,
-question_id)``, and rows with an empty ``sitting_id`` belong to no sitting.
+question_id)``, dated as its sitting is, so that the latest grading of a
+question is that of the latest sitting. Rows with an empty ``sitting_id`` belong
+to no sitting.
 
 Every function reads and validates all it needs before its first write, so a
 refused change leaves the three tables as they were. No row may name a
@@ -140,6 +142,41 @@ def record_total(
     return sitting
 
 
+def _marking(row: AttemptRecord) -> dict[str, object]:
+    """What *row* says of its question, without what it takes from its sitting:
+    correcting the paper id or the day is no change to the marking. The topic's
+    name follows the paper id's syllabus; the id alone says which topic."""
+    return row.model_dump(
+        exclude={"sitting_id", "paper_id", "timestamp", "topic_name"},
+    )
+
+
+def on_file(
+    book: Book, sitting_id: str, attempts: Sequence[AttemptRecord],
+) -> list[AttemptRecord]:
+    """Those of *attempts* that the sitting's rows on file say the same as."""
+    rows = {_key(r): _marking(r) for r in book.attempts.load_all()}
+    return [
+        a for a in attempts
+        if rows.get((sitting_id, a.paper_id, a.question_id)) == _marking(a)
+    ]
+
+
+def _mistake_of(row: AttemptRecord, was: MistakeRecord | None) -> MistakeRecord:
+    """The mistake row of a corrected question, *was* before the correction."""
+    return MistakeRecord(
+        paper_id=row.paper_id,
+        question_id=row.question_id,
+        topic_id=row.topic_id,
+        topic_name=row.topic_name,
+        score=row.score,
+        max_score=row.max_score,
+        comment=(was.comment if was else "") or row.comment,
+        timestamp=was.timestamp if was else row.timestamp,
+        sitting_id=row.sitting_id,
+    )
+
+
 def record_run(
     book: Book,
     *,
@@ -152,43 +189,89 @@ def record_run(
     answer_path: str,
     now: datetime,
     sitting_id: str | None = None,
+    again: bool = False,
+    recorded: Sequence[AttemptRecord] = (),
 ) -> Sitting:
     """Record a confirmed grading run.
 
     Into an existing sitting, a question graded again replaces its rows and the
-    others stay. ``expected`` is every (paper, question) there is to grade;
-    those without a row are listed as missing.
+    others stay, except those a whole paper does not ask. ``expected`` is every
+    (paper, question) there is to grade; those without a row are listed as
+    missing. A typed total gives way to a complete grading only: part of one is
+    a sitting of its own.
+
+    ``again`` says that *sitting_id* is where this same run was recorded
+    before, and ``recorded`` which rows it put there. A question the run still
+    says the same of, but the sitting no longer does, was corrected on the
+    sitting since, and stays as corrected.
     """
     # Read even for a new sitting: an unreadable table must stop the run here.
     sittings = book.sittings.load_all()
     old = next((s for s in sittings if s.sitting_id == sitting_id), None)
-    sid = old.sitting_id if old else uuid4().hex
     old_attempts = book.attempts.load_all()
     old_mistakes = book.mistakes.load_all()
 
-    if old and old.kind == "paper":
-        # A paper sitting's rows follow its paper id, which may be corrected.
-        # Not only when ``old.source`` differs: a write cut short leaves the
-        # sitting under the new id and rows under the old one.
+    # Not when recorded again: a write cut short can have left the run's own
+    # sitting without rows, which looks the same as a typed total.
+    if old and not again and not _is_graded(old_attempts, old.sitting_id):
+        given = {(a.paper_id, a.question_id) for a in attempts}
+        if not given.issuperset(expected):
+            old = None
+    sid = old.sitting_id if old else uuid4().hex
+    done_at = old.done_at if old else now
+
+    whole = kind == "paper"
+    if old:
+        # A sitting's rows carry its day, and a paper sitting's its paper id,
+        # which may be corrected. Not only when ``old.source`` differs: a write
+        # cut short leaves the sitting under the new id and rows under the old
+        # one.
+        follow: dict[str, object] = {"timestamp": done_at}
+        if whole:
+            follow["paper_id"] = source
+            old = _revised(old, source=source, title=title)
         old_attempts = [
-            _revised(r, paper_id=source) if r.sitting_id == sid else r
-            for r in old_attempts
+            _revised(r, **follow) if r.sitting_id == sid else r for r in old_attempts
         ]
         old_mistakes = [
-            _revised(r, paper_id=source) if r.sitting_id == sid else r
-            for r in old_mistakes
+            _revised(r, **follow) if r.sitting_id == sid else r for r in old_mistakes
         ]
-        old = _revised(old, source=source, title=title)
+    own = {_key(r): r for r in old_attempts if r.sitting_id == sid}
+    was = {_key(r): r for r in old_mistakes if r.sitting_id == sid}
 
     # One row per question: of a question given twice, the last one counts.
-    graded = {_key(r): r for r in (_revised(a, sitting_id=sid) for a in attempts)}
-    lost = {k: r for k, r in graded.items() if r.score < r.max_score}
-    new_mistakes = {_key(r): r for r in (_revised(m, sitting_id=sid) for m in mistakes)}
+    ours: dict[str, object] = {"sitting_id": sid, "timestamp": done_at}
+    graded = {_key(r): r for r in (_revised(a, **ours) for a in attempts)}
+    new_mistakes = {_key(r): r for r in (_revised(m, **ours) for m in mistakes)}
+    last = {
+        (sid, source if whole else r.paper_id, r.question_id): _marking(r)
+        for r in recorded
+    }
+    for key, row in graded.items():
+        there = own.get(key)
+        if there and _marking(row) == last.get(key) != _marking(there):
+            graded[key] = there
+            new_mistakes[key] = _mistake_of(there, was.get(key))
+
+    # The mark scheme can have been parsed again into other parts: "Q1" beside
+    # "Q1a" and "Q1b" would count its marks twice. An export's never changes.
+    asked = set(expected)
+
+    def stays(r: AttemptRecord | MistakeRecord) -> bool:
+        gone = (
+            whole and r.sitting_id == sid
+            and (r.paper_id, r.question_id) not in asked
+        )
+        return _key(r) not in graded and not gone
+
     # Keyed on the attempts, so a question now at full marks loses its mistake.
-    all_attempts = [r for r in old_attempts if _key(r) not in graded]
+    all_attempts = [r for r in old_attempts if stays(r)]
     all_attempts += graded.values()
-    all_mistakes = [r for r in old_mistakes if _key(r) not in graded]
-    all_mistakes += [r for k, r in new_mistakes.items() if k in lost]
+    all_mistakes = [r for r in old_mistakes if stays(r)]
+    all_mistakes += [
+        new_mistakes[k] for k, r in graded.items()
+        if r.score < r.max_score and k in new_mistakes
+    ]
 
     done = {(r.paper_id, r.question_id) for r in all_attempts if r.sitting_id == sid}
     sitting = Sitting.model_validate({
@@ -196,7 +279,7 @@ def record_run(
         "kind": old.kind if old else kind,
         "source": old.source if old else source,
         "title": old.title if old else title,
-        "done_at": old.done_at if old else now,
+        "done_at": done_at,
         **_totals(all_attempts, sid),
         "missing": [f"{p}:{q}" for p, q in expected if (p, q) not in done],
         "answer_path": answer_path or (old.answer_path if old else ""),
@@ -218,7 +301,8 @@ def edit(
     score_raw: float | None = None,
     score_total: float | None = None,
 ) -> Sitting:
-    """Move a sitting to another day, or retype the total of an ungraded one."""
+    """Move a sitting and its rows to another day, or retype the total of an
+    ungraded one."""
     sitting = _existing(book, sitting_id)
     changes: dict[str, object] = {}
     if score_raw is not None or score_total is not None:
@@ -231,6 +315,18 @@ def edit(
     if day is not None:
         changes["done_at"] = on_day(day, sitting.done_at)
     sitting = _revised(sitting, **changes)
+    if day is not None:
+        attempts = book.attempts.load_all()
+        mistakes = book.mistakes.load_all()
+
+        def moved[T: (AttemptRecord, MistakeRecord)](r: T) -> T:
+            own = r.sitting_id == sitting_id
+            return _revised(r, timestamp=sitting.done_at) if own else r
+
+        # The sitting goes last: cut short, it still shows the old day, and
+        # setting the day again finishes the move.
+        book.attempts.save_all([moved(r) for r in attempts])
+        book.mistakes.save_all([moved(r) for r in mistakes])
     book.sittings.put(sitting)
     return sitting
 
@@ -270,17 +366,7 @@ def edit_question(
     spot = mistakes.index(was) if was else len(mistakes)
     mistakes = [m for m in mistakes if _key(m) != key]
     if row.score < row.max_score:
-        mistakes.insert(spot, MistakeRecord(
-            paper_id=paper_id,
-            question_id=question_id,
-            topic_id=row.topic_id,
-            topic_name=row.topic_name,
-            score=row.score,
-            max_score=row.max_score,
-            comment=(was.comment if was else "") or row.comment,
-            timestamp=was.timestamp if was else row.timestamp,
-            sitting_id=sitting_id,
-        ))
+        mistakes.insert(spot, _mistake_of(row, was))
 
     sitting = _revised(sitting, **_totals(attempts, sitting_id))
     book.attempts.save_all(attempts)

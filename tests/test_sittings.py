@@ -260,6 +260,16 @@ def test_a_practice_sitting_spans_papers(book: Book) -> None:
     assert [a.paper_id for a in book.attempts.load_all()] == [P, other]
 
 
+def test_an_export_keeps_every_row_it_has(book: Book) -> None:
+    """Its questions are a snapshot, so none can have gone from it."""
+    args: dict[str, Any] = {"kind": "practice", "source": "x", "title": "x"}
+    s = _run(book, {"Q1": (4, 10)}, **args)
+    _run(
+        book, {"Q2": (5, 10)}, sitting_id=s.sitting_id, expected=[(P, "Q2")], **args,
+    )
+    assert [a.question_id for a in book.attempts.load_all()] == ["Q1", "Q2"]
+
+
 def test_clearing_a_topic_and_reclassifying(book: Book) -> None:
     s = _run(book, {"Q1": (4, 10)})
     topics = {"8": "Kinetics"}

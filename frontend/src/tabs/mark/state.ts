@@ -42,6 +42,8 @@ export interface Run {
     /** 批改 has been opened from elsewhere since. Its own parse still counts;
      * the next one is a new attempt. */
     left?: true
+    /** The round on the results page was started from it. */
+    round?: boolean
     /** Its answer PDF, or the one parsed for it since; absent when neither is
      * known. */
     answerPath?: string
@@ -115,6 +117,9 @@ function apply(run: Run, e: JobEvent): Run {
       return {
         ...run,
         previous: null,
+        target: run.target?.inForce
+          ? { ...run.target, round: e.kind === 'paper' }
+          : run.target,
         paperId:
           e.kind === 'paper'
             ? (activeTarget(run)?.paperId ?? paperOf(e.queue[0] ?? ''))
@@ -284,10 +289,13 @@ export function abort(run: Run): Run {
 }
 
 /** A score is on record in *sittingId*. A target that was
- * recorded into is used up: another answer paper would overwrite it. One an
- * earlier round's record went past is still to come. */
+ * recorded into is used up: another answer paper would overwrite it. So is one
+ * whose own round was recorded elsewhere, as part of a paper is beside a typed
+ * total: what is graded next must not replace it. One an earlier round's record
+ * went past is still to come. */
 export function recorded(run: Run, sittingId: string | undefined): Run {
   const target = activeTarget(run)
-  if (!target || (target.sittingId !== null && target.sittingId !== sittingId)) return run
-  return { ...run, target: null }
+  if (!target) return run
+  const used = target.round || target.sittingId === null || target.sittingId === sittingId
+  return used ? { ...run, target: null } : run
 }

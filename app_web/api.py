@@ -126,6 +126,7 @@ from modules.sittings import (
     edit,
     edit_question,
     on_day,
+    on_file,
     record_run,
     record_total,
     tidy_paper_id,
@@ -202,6 +203,9 @@ class _Run:
     requested: str | None = None
     #: The sitting it was recorded in; recording it again goes there too.
     sitting_id: str | None = None
+    #: The rows it put there, a question's latest last. What the run says now
+    #: is held against them, to tell its own changes from the sitting's.
+    recorded: list[AttemptRecord] = field(default_factory=list)
 
 
 #: What recording a score raises for input it refuses or a file it cannot use.
@@ -692,21 +696,21 @@ class Api:
         named: list[tuple[str, str]] = []
         try:
             with self._write_lock:
-                named = [
-                    (r.paper_id, r.question_id)
-                    for r in [*self._attempts.load_all(), *self._mistakes.load_all()]
-                    if r.sitting_id == sitting_id
-                ]
+                named = self._questions_in(sitting_id)
                 delete(self._book(), sitting_id)
         except _REFUSED as exc:
             return _invalid(exc)
         finally:
-            if named:
-                threading.Thread(
-                    target=self._forget_in_notes, args=(named,),
-                    name="tutor-notes", daemon=True,
-                ).start()
+            self._forget_in_notes_later(named)
         return {"success": True}
+
+    def _questions_in(self, sitting_id: str | None) -> list[tuple[str, str]]:
+        """The (paper, question) of every row a sitting has."""
+        return [
+            (r.paper_id, r.question_id)
+            for r in [*self._attempts.load_all(), *self._mistakes.load_all()]
+            if r.sitting_id == sitting_id
+        ]
 
     # -- manage: mistakes ----------------------------------------------------
 
@@ -1401,8 +1405,10 @@ class Api:
     ) -> Payload:
         """Record the last grading run as a sitting: its score, every question
         as an attempt, and the lost marks as mistakes. A run started from a
-        sitting of the same paper or export goes into that one; the same run
-        confirmed again corrects the sitting it was recorded in.
+        sitting of the same paper or export goes into that one, unless it is
+        only part of what a typed total there stands for; the same run
+        confirmed again puts what is new in it into the sitting it was
+        recorded in.
 
         The three override maps are keyed ``"<paper_id>:<question>"`` by the
         paper each question was graded under: a score, or the topic id / error
@@ -1429,15 +1435,18 @@ class Api:
         with self._write_lock:
             now = _now()
             try:
-                on_file = self._sittings.load_all()
+                before = self._sittings.load_all()
             except _REFUSED as exc:
                 return _invalid(exc)
+            attempts: list[AttemptRecord] = []
             try:
                 whole = tidy_paper_id(paper_id) if run.sheet.kind == "paper" else None
                 attempts, mistakes, score, max_score = self._marked_rows(
                     run, whole, typed, topic_picks, error_picks, now,
                 )
                 source = whole or run.sheet.export_id or ""
+                into = run.sitting_id or self._sitting_of(source, run.requested)
+                named = self._questions_in(into)
                 sitting = record_run(
                     self._book(),
                     kind=run.sheet.kind,
@@ -1448,25 +1457,36 @@ class Api:
                     expected=[(whole or pid, q) for pid, q in run.expected],
                     answer_path=run.sheet.pdf_path,
                     now=now,
-                    sitting_id=run.sitting_id
-                    or self._sitting_of(source, run.requested),
+                    sitting_id=into,
+                    again=run.sitting_id is not None,
+                    recorded=run.recorded,
                 )
             except _REFUSED as exc:
                 # The sitting is written before its rows, so one whose rows
                 # turned out to be locked is on file already, added or
                 # changed. The next click has to finish it, not add another.
+                # Only the rows that made it count as recorded.
                 if isinstance(exc, OSError):
                     with suppress(OSError, ValueError):
                         run.sitting_id = next(
                             (
                                 s.sitting_id for s in self._sittings.load_all()
-                                if s not in on_file
+                                if s not in before
                             ),
                             run.sitting_id,
                         )
+                        if run.sitting_id:
+                            run.recorded += on_file(
+                                self._book(), run.sitting_id, attempts,
+                            )
                 return _invalid(exc)
             run.sitting_id = sitting.sitting_id
+            run.recorded = attempts
             try:
+                # Rows can have left the sitting: filed under a paper id since
+                # corrected, or of a question the paper turned out not to have.
+                left = self._questions_in(into)
+                self._forget_in_notes_later([q for q in named if q not in left])
                 self._refresh_notes_later(
                     [(a.paper_id, a.question_id) for a in attempts],
                 )
@@ -1547,11 +1567,13 @@ class Api:
                         # Read under the lock: a sitting deleted while this
                         # waited must not be filed back.
                         records = self._attempts.load_all()
-                        # A question has a row per sitting; the last one in
-                        # the table wins.
+                        # A question has a row per sitting; the latest one wins,
+                        # as it does among the attempts.
                         comments = {
                             (m.paper_id, m.question_id): m.comment
-                            for m in self._mistakes.load_all()
+                            for m in sorted(
+                                self._mistakes.load_all(), key=lambda m: m.timestamp,
+                            )
                         }
                         refresh_notes(
                             config, records, comments,
@@ -1564,6 +1586,13 @@ class Api:
                     )
 
         threading.Thread(target=work, name="tutor-notes", daemon=True).start()
+
+    def _forget_in_notes_later(self, questions: list[tuple[str, str]]) -> None:
+        if questions:
+            threading.Thread(
+                target=self._forget_in_notes, args=(questions,),
+                name="tutor-notes", daemon=True,
+            ).start()
 
     def _forget_in_notes(self, questions: list[tuple[str, str]]) -> None:
         for (subject_id, component), gone in _by_component(questions).items():

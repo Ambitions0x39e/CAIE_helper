@@ -37,7 +37,7 @@ from core.models import (
     PaperType,
     Sitting,
 )
-from core.settings import GraderConfig
+from core.settings import GraderConfig, app_settings
 from core.storage import (
     AttemptStore,
     CSVStore,
@@ -49,6 +49,7 @@ from modules.marking.grader import QuestionResult
 from modules.marking.ms_parser import PaperConfig, QuestionConfig
 from modules.marking.sheet import GradeOutcome, Sheet
 from modules.sittings import record_run
+from modules.tutor import Ledger, Pattern, ledger_path
 
 
 @pytest.fixture
@@ -840,6 +841,286 @@ def test_a_sitting_deleted_before_the_confirm_is_a_new_one(
 
     [sitting] = api.sittings()
     assert out["sitting_id"] == sitting["sitting_id"] != s
+
+
+def _scores(api: Api) -> list[tuple[str, str, float]]:
+    return [(a.paper_id, a.question_id, a.score) for a in api._attempts.load_all()]
+
+
+def test_questions_a_new_parse_no_longer_has_leave_the_sitting(
+    api: Api, model: _Model, monkeypatch,
+) -> None:
+    """Q1 is Q1a and Q1b by the second parse: counted beside them, its marks
+    would be in the total twice."""
+    api.start_grading(["Q1", "Q2"])
+    s = api.confirm_results(_PAPER, overrides={f"{_PAPER}:Q1": 0})["sitting_id"]
+    assert [m.question_id for m in api._mistakes.load_all()] == ["Q1"]
+
+    split = ["Q1a", "Q1b", "Q2"]
+    monkeypatch.setattr(
+        "app_web.api.collect_page_assignments", lambda _: dict.fromkeys(split, [1]),
+    )
+    api._analysis = _Analysis(
+        _config("9701/22/M/J/25", dict.fromkeys(split, "B1")), None,
+        PaperType.PHYSICS, "answers.pdf",
+    )
+    api.start_grading(["Q1a"], sitting_id=s)
+    api.confirm_results(_PAPER)
+
+    [sitting] = api.sittings()
+    assert sitting["missing"] == [f"{_PAPER}:Q1b"]
+    assert (sitting["score_raw"], sitting["score_total"]) == (2, 2)
+    # Q2 was not graded again and is still asked, so its row stays.
+    assert _scores(api) == [(_PAPER, "Q2", 1), (_PAPER, "Q1a", 1)]
+    assert api._mistakes.load_all() == []
+
+
+# -- recording a run again ---------------------------------------------------
+
+
+@pytest.mark.parametrize("paper_id", [_PAPER, "9701_s25_qp_23"])
+def test_recording_a_retry_keeps_what_was_corrected_on_the_sitting(
+    api: Api, model: _Model, paper_id: str,
+) -> None:
+    model.failing = {"Q2"}
+    api.start_grading(_SIX)
+    s = api.confirm_results(_PAPER)["sitting_id"]
+    assert api.edit_question(
+        s, _PAPER, "Q1", {"score": 0, "topic_id": "8", "error_type": "slip"},
+    ) == {"success": True}
+
+    model.failing = set()
+    api.retry_grading([f"{_PAPER}:Q2"])
+    assert api.confirm_results(paper_id)["sitting_id"] == s
+
+    [sitting] = api.sittings()
+    assert (sitting["source"], sitting["missing"]) == (paper_id, [])
+    assert (sitting["score_raw"], sitting["score_total"]) == (5, 6)
+    assert _scores(api) == [(paper_id, "Q1", 0), *((paper_id, q, 1) for q in _SIX[1:])]
+    first = api._attempts.load_all()[0]
+    assert (first.topic_id, first.error_type) == ("8", "slip")
+    assert [
+        (m.paper_id, m.question_id, m.topic_id, m.score)
+        for m in api._mistakes.load_all()
+    ] == [(paper_id, "Q1", "8", 0)]
+
+
+def test_a_score_retyped_on_the_results_page_beats_the_sittings(api: Api) -> None:
+    _graded_run(api)
+    s = api.confirm_results(_PAPER)["sitting_id"]
+    api.edit_question(s, _PAPER, "1", {"score": 1})
+    api.edit_question(s, _PAPER, "2", {"score": 0})
+
+    api.confirm_results(_PAPER, overrides={f"{_PAPER}:1": 2})
+    assert _scores(api) == [(_PAPER, "1", 2), (_PAPER, "2", 0), (_PAPER, "3", 2)]
+    assert [m.question_id for m in api._mistakes.load_all()] == ["2"]
+
+    # Recorded a third time with nothing new, both still stand.
+    api.edit_question(s, _PAPER, "1", {"score": 1})
+    api.confirm_results(_PAPER, overrides={f"{_PAPER}:1": 2})
+    assert _scores(api) == [(_PAPER, "1", 1), (_PAPER, "2", 0), (_PAPER, "3", 2)]
+    assert api.sittings()[0]["score_raw"] == 3
+
+
+def test_a_recorded_sitting_that_was_deleted_is_recorded_whole(
+    api: Api, model: _Model,
+) -> None:
+    model.failing = {"Q2"}
+    api.start_grading(_SIX)
+    s = api.confirm_results(_PAPER)["sitting_id"]
+    api.delete_sitting(s)
+    model.failing = set()
+    api.retry_grading([f"{_PAPER}:Q2"])
+
+    assert api.confirm_results(_PAPER)["sitting_id"] != s
+    assert _scores(api) == [(_PAPER, q, 1) for q in _SIX]
+    assert api.sittings()[0]["missing"] == []
+
+
+@pytest.mark.parametrize("table", ["_attempts", "_mistakes"])
+def test_a_second_save_cut_short_is_finished_and_keeps_corrections(
+    api: Api, model: _Model, monkeypatch, table: str,
+) -> None:
+    model.failing = {"Q2"}
+    api.start_grading(_SIX)
+    s = api.confirm_results(_PAPER)["sitting_id"]
+    api.edit_question(s, _PAPER, "Q1", {"score": 0})
+    model.failing = set()
+    api.retry_grading([f"{_PAPER}:Q2"])
+    changed = {f"{_PAPER}:Q2": 0}
+    with monkeypatch.context() as patched:
+        patched.setattr(getattr(api, table), "save_all", _locked)
+        assert api.confirm_results(_PAPER, overrides=changed)["success"] is False
+
+    assert api.confirm_results(_PAPER, overrides=changed)["sitting_id"] == s
+
+    assert _scores(api) == [
+        (_PAPER, "Q1", 0), (_PAPER, "Q2", 0), *((_PAPER, q, 1) for q in _SIX[2:]),
+    ]
+    assert [m.question_id for m in api._mistakes.load_all()] == ["Q1", "Q2"]
+
+
+def test_a_correction_made_after_a_save_was_cut_short_is_kept(
+    api: Api, monkeypatch,
+) -> None:
+    """The attempts had reached the file, so the panel could correct one."""
+    _graded_run(api)
+    with monkeypatch.context() as patched:
+        patched.setattr(api._mistakes, "save_all", _locked)
+        api.confirm_results(_PAPER)
+        [sitting] = api.sittings()
+        # Cut short in its turn: the attempt is corrected, with no mistake row.
+        api.edit_question(sitting["sitting_id"], _PAPER, "1", {"score": 1})
+
+    assert api.confirm_results(_PAPER)["success"] is True
+
+    assert _scores(api) == [(_PAPER, "1", 1), (_PAPER, "2", 1), (_PAPER, "3", 2)]
+    assert [
+        (m.question_id, m.score) for m in api._mistakes.load_all()
+    ] == [("1", 1), ("2", 1)]
+    assert api.sittings()[0]["score_raw"] == 4
+
+
+# -- grading into a typed score ----------------------------------------------
+
+
+def _typed(api: Api) -> dict[str, object]:
+    api.record_score(_PAPER, 45, 60, "2026-01-01")
+    [sitting] = api.sittings()
+    return sitting
+
+
+def test_part_of_a_paper_does_not_replace_a_typed_total(
+    api: Api, model: _Model,
+) -> None:
+    """Nor does the rest of it, which goes where the first part went."""
+    typed = _typed(api)
+    model.failing = {"Q2"}
+    api.start_grading(_SIX, sitting_id=typed["sitting_id"])
+    graded = api.confirm_results(_PAPER)["sitting_id"]
+    after = {s["sitting_id"]: s for s in api.sittings()}
+    assert len(after) == 2 and after[typed["sitting_id"]] == typed
+    assert after[graded]["missing"] == [f"{_PAPER}:Q2"]
+
+    model.failing = set()
+    api.retry_grading([f"{_PAPER}:Q2"])
+    assert api.confirm_results(_PAPER)["sitting_id"] == graded
+    after = {s["sitting_id"]: s for s in api.sittings()}
+    assert len(after) == 2 and after[typed["sitting_id"]] == typed
+    assert after[graded]["missing"] == []
+
+
+def test_a_whole_paper_replaces_a_typed_total(api: Api, model: _Model) -> None:
+    typed = _typed(api)
+    api.start_grading(_SIX, sitting_id=typed["sitting_id"])
+    assert api.confirm_results(_PAPER)["sitting_id"] == typed["sitting_id"]
+    [sitting] = api.sittings()
+    assert (sitting["score_raw"], sitting["score_total"]) == (6, 6)
+    assert sitting["done_at"] == typed["done_at"]
+
+
+def test_a_part_cut_short_beside_a_typed_total_is_finished_in_one_sitting(
+    api: Api, model: _Model, monkeypatch,
+) -> None:
+    """Without its rows the new sitting looks like a typed total itself."""
+    typed = _typed(api)
+    api.start_grading(["Q1"], sitting_id=typed["sitting_id"])
+    with monkeypatch.context() as patched:
+        patched.setattr(api._attempts, "save_all", _locked)
+        assert api.confirm_results(_PAPER)["success"] is False
+
+    assert api.confirm_results(_PAPER)["success"] is True
+    assert len(api.sittings()) == 2 and typed in api.sittings()
+    assert len(api._attempts.load_all()) == 1
+
+
+# -- which grading of a question is the latest -------------------------------
+
+
+def _sat(api: Api, day: str, totals: dict[str, float]) -> str:
+    """Record ``_graded_run`` done on *day*, with *totals* typed over it."""
+    _graded_run(api)
+    typed = {f"{_PAPER}:{q}": t for q, t in totals.items()}
+    s = api.confirm_results(_PAPER, overrides=typed)["sitting_id"]
+    assert api.edit_sitting(s, {"day": day}) == {"success": True}
+    return s
+
+
+def test_regrading_an_old_sitting_does_not_make_it_the_latest(api: Api) -> None:
+    january = _sat(api, "2026-01-05", {})
+    _sat(api, "2026-06-05", {"1": 2, "2": 2})
+    assert api.weak_topics("9701", "2") == []
+
+    _graded_run(api)
+    assert api._run is not None
+    api._run.requested = january
+    assert api.confirm_results(_PAPER)["sitting_id"] == january
+
+    assert api.weak_topics("9701", "2") == []
+    [done_at] = {
+        s.done_at for s in api._sittings.load_all() if s.sitting_id == january
+    }
+    rows = [*api._attempts.load_all(), *api._mistakes.load_all()]
+    assert {r.timestamp for r in rows if r.sitting_id == january} == {done_at}
+
+
+def test_moving_a_sitting_moves_its_rows(api: Api) -> None:
+    lost = _sat(api, "2026-01-05", {})
+    _sat(api, "2026-06-05", {"1": 2, "2": 2})
+    assert api.weak_topics("9701", "2") == []
+
+    api.edit_sitting(lost, {"day": "2026-07-05"})
+
+    assert [t["topic_id"] for t in api.weak_topics("9701", "2")] == ["7"]
+
+
+def test_the_note_goes_by_the_latest_sittings_comment(
+    api: Api, monkeypatch,
+) -> None:
+    del api._refresh_notes_later  # the fixture's stub
+    monkeypatch.setattr(
+        "app_web.api.GraderConfig.try_load", lambda: GraderConfig(api_key="k"),
+    )
+    seen: list[object] = []
+    monkeypatch.setattr(
+        "app_web.api.refresh_notes",
+        lambda config, records, comments, **_: seen.append(comments[_PAPER, "Q1"]),
+    )
+    at = datetime.datetime(2026, 6, 1, tzinfo=datetime.UTC)
+    june = _mistake("Q1", "June's").model_copy(update={"timestamp": at})
+    api._mistakes.save_all([june, _mistake("Q1", "January's")])
+
+    api._refresh_notes_later([(_PAPER, "Q1")])
+    _join_notes()
+
+    assert seen == ["June's"]
+
+
+# -- notes of questions a sitting no longer has ------------------------------
+
+
+@pytest.mark.parametrize("sat_twice", [False, True])
+def test_a_corrected_paper_id_takes_the_old_one_out_of_the_notes(
+    api: Api, tmp_path, monkeypatch, sat_twice: bool,
+) -> None:
+    """Filed under both ids, one mistake would read as made in two papers. A
+    question the old id still has in another sitting keeps its filing."""
+    monkeypatch.setattr(app_settings, "base_dir", tmp_path)
+    if sat_twice:
+        _graded_sitting(api)
+    _graded_sitting(api)
+    path = ledger_path("9701", "2")
+    path.parent.mkdir()
+    other = ("9701_w24_qp_22", "1")
+    path.write_text(Ledger(patterns=[
+        Pattern(id="p1", topic_id="7", text="slip", hits=[(_PAPER, "1"), other]),
+    ]).model_dump_json(), encoding="utf-8")
+
+    assert api.confirm_results("9701_s25_qp_23")["success"] is True
+    _join_notes()
+
+    [pattern] = Ledger.model_validate_json(path.read_text(encoding="utf-8")).patterns
+    assert pattern.hits == ([(_PAPER, "1"), other] if sat_twice else [other])
 
 
 # -- typed scores ------------------------------------------------------------
