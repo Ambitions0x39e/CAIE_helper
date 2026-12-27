@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import os
 import shutil
+import zipfile
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -11,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from core.migrate import migrate, needs_migration
+from core.migrate import _aware, migrate, needs_migration
 from core.models import ExportManifest
 from core.storage import (
     AttemptStore,
@@ -79,7 +80,7 @@ def old(tmp_path: Path) -> Path:
         "paper_id,question_id,topic_id,topic_name,error_type,model_topic_id,"
         "model_error_type,score,max_score,timestamp",
         [
-            [P1, "Q3a", "3.1", "Momentum", "slip", "3.1", "slip", "2.0", "5.0",
+            [P1, "Q3a", "3.1", "Momentum", "slip", "3.2", "concept", "2.0", "5.0",
              GRADED.isoformat()],
             [P2, "Q4", "", "", "", "", "", "4.0", "4.0", GRADED.isoformat()],
         ],
@@ -184,8 +185,75 @@ def test_a_graded_export_with_no_attempts_is_not_a_sitting(old: Path) -> None:
     assert MistakeStore(old / "mistakes.csv").load_all()[0].sitting_id == ""
 
 
+def test_a_graded_export_worth_no_marks_is_not_a_sitting(old: Path) -> None:
+    path = old / "attempts.csv"
+    text = path.read_text("utf-8").replace("2.0,5.0", "0,0").replace("4.0,4.0", "0,0")
+    path.write_text(text, "utf-8", newline="")
+    assert migrate(old) is True
+    sittings = SittingStore(old / "sittings.csv").load_all()
+    assert Counter(s.kind for s in sittings) == {"paper": 3}
+    assert [a.sitting_id for a in AttemptStore(path).load_all()] == ["", ""]
+
+
+def test_an_export_that_cannot_be_opened_stops_the_migration(
+    old: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    before = snapshot(old)
+    opened = zipfile.ZipFile
+
+    def locked(file: Any, *args: Any) -> zipfile.ZipFile:
+        if Path(file).stem == EXPORT:
+            raise PermissionError(13, "Permission denied", str(file))
+        return opened(file, *args)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(zipfile, "ZipFile", locked)
+        with pytest.raises(ValueError, match=rf"{EXPORT}\.cpd"):
+            migrate(old)
+    assert snapshot(old) == before
+
+    assert migrate(old) is True
+    sittings = SittingStore(old / "sittings.csv").load_all()
+    assert Counter(s.kind for s in sittings) == {"paper": 3, "practice": 1}
+
+
+def test_an_exports_folder_that_cannot_be_listed_stops_the_migration(
+    old: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    before = snapshot(old)
+
+    def denied(path: Path) -> Any:
+        raise PermissionError(13, "Permission denied", str(path))
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "iterdir", denied)
+        with pytest.raises(ValueError, match="exports"):
+            migrate(old)
+    assert snapshot(old) == before
+
+
+@pytest.mark.parametrize("damage", ["not a zip", "no manifest", "bad manifest", "data"])
+def test_a_corrupt_export_is_skipped(old: Path, damage: str) -> None:
+    path = old / "exports" / f"{EXPORT}.cpd"
+    if damage == "not a zip":
+        path.write_bytes(b"not a zip")
+    elif damage == "data":
+        # The compressed manifest itself, past its 30-byte header and name.
+        raw = bytearray(path.read_bytes())
+        raw[43:63] = b"\xff" * 20
+        path.write_bytes(raw)
+    else:
+        with zipfile.ZipFile(path, "w") as archive:
+            if damage == "bad manifest":
+                archive.writestr("manifest.json", "{}")
+    assert migrate(old) is True
+    sittings = SittingStore(old / "sittings.csv").load_all()
+    assert Counter(s.kind for s in sittings) == {"paper": 3}
+    attempts = AttemptStore(old / "attempts.csv").load_all()
+    assert [a.sitting_id for a in attempts] == ["", ""]
+
+
 def test_rows_are_filed_by_time(old: Path) -> None:
-    before = MistakeStore(old / "mistakes.csv").load_all()
     migrate(old)
     sittings = SittingStore(old / "sittings.csv").load_all()
     ids = {s.source: s.sitting_id for s in sittings}
@@ -193,9 +261,21 @@ def test_rows_are_filed_by_time(old: Path) -> None:
     assert [m.sitting_id for m in after] == [ids[EXPORT], ids[P1], "", ""]
     assert all(m.timestamp.tzinfo is not None for m in after)
     assert after[1].timestamp == DONE_1 + timedelta(seconds=0.03)
-    filed = {"sitting_id": "", "timestamp": DONE_1}
-    assert [m.model_copy(update=filed) for m in after] == [
-        m.model_copy(update=filed) for m in before
+
+
+def test_filing_a_row_changes_nothing_else_in_it(old: Path) -> None:
+    def rows() -> list[Any]:
+        return [
+            *AttemptStore(old / "attempts.csv").load_all(),
+            *MistakeStore(old / "mistakes.csv").load_all(),
+        ]
+
+    before = rows()
+    migrate(old)
+    after = rows()
+    assert [r.model_dump(exclude={"sitting_id"}) for r in after] == [
+        r.model_dump(exclude={"sitting_id"}) | {"timestamp": _aware(r.timestamp)}
+        for r in before
     ]
 
 
@@ -312,17 +392,12 @@ def test_an_earlier_backup_is_never_overwritten(old: Path) -> None:
     assert len(SittingStore(old / "sittings.csv").load_all()) == 5
 
 
-def test_only_data_csv_and_an_unreadable_export(old: Path) -> None:
+def test_only_data_csv(old: Path) -> None:
     (old / "attempts.csv").unlink()
     (old / "mistakes.csv").unlink()
     shutil.rmtree(old / "exports")
-    bare = old.parent / "bare"
-    shutil.copytree(old, bare)
-    (old / "exports").mkdir()
-    (old / "exports" / f"{EXPORT}.cpd").write_bytes(b"not a zip")
-    for base in (bare, old):
-        assert migrate(base) is True
-        assert len(SittingStore(base / "sittings.csv").load_all()) == 3
+    assert migrate(old) is True
+    assert len(SittingStore(old / "sittings.csv").load_all()) == 3
 
 
 def test_an_empty_directory_is_left_alone(tmp_path: Path) -> None:

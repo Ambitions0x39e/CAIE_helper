@@ -14,6 +14,8 @@ import csv
 import itertools
 import os
 import shutil
+import zipfile
+import zlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -23,7 +25,7 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from core.errors import describe
-from core.models import AttemptRecord, MistakeRecord, Sitting
+from core.models import AttemptRecord, ExportManifest, MistakeRecord, Sitting
 from core.storage import (
     AttemptStore,
     ExportStore,
@@ -70,8 +72,8 @@ def needs_migration(base: Path) -> bool:
 def migrate(base: Path) -> bool:
     """Migrate *base* if it is a 2.x directory; returns whether it was.
 
-    Raises ``ValueError`` naming every row that cannot be carried over, with
-    nothing on disk touched.
+    Raises ``ValueError`` naming every row that cannot be carried over, or the
+    export that cannot be opened, with nothing on disk touched.
     """
     if not needs_migration(base):
         return False
@@ -91,7 +93,7 @@ def migrate(base: Path) -> bool:
         p.sitting if p.done_at else p.sitting.model_copy(update={"done_at": earliest})
         for p in papers if p.sitting
     ]
-    exports = _graded_exports(ExportStore(base / "exports"), attempts)
+    exports = _graded_exports(_manifests(base / "exports"), attempts)
     sittings += exports
 
     by_export = {s.done_at: s.sitting_id for s in exports}
@@ -194,18 +196,46 @@ def _mistake(row: _Row) -> MistakeRecord:
     return record.model_copy(update={"timestamp": _aware(record.timestamp)})
 
 
+def _manifests(folder: Path) -> list[ExportManifest]:
+    """Every export's manifest, or a ``ValueError`` naming what would not open.
+
+    Not ``ExportStore.load_all``, which passes over a file that is only locked
+    or offline: here that would lose the export's score for good.
+    """
+    if not folder.exists():
+        return []
+    store = ExportStore(folder)
+    manifests: list[ExportManifest] = []
+    path = folder
+    try:
+        # Not glob, which finds nothing in a folder it may not list.
+        for path in sorted(folder.iterdir()):
+            if path.suffix != ".cpd":
+                continue
+            try:
+                manifests.append(store.read(path.stem))
+            except (ValueError, KeyError, zipfile.BadZipFile, zlib.error, EOFError):
+                # Damaged for good: refusing it would refuse every later start.
+                continue
+    except OSError as exc:
+        raise ValueError(f"{path.name} 打不开：{describe(exc)}") from exc
+    return manifests
+
+
 def _graded_exports(
-    store: ExportStore, attempts: list[AttemptRecord],
+    manifests: list[ExportManifest], attempts: list[AttemptRecord],
 ) -> list[Sitting]:
     """A sitting per export handed back, scored from the attempts filed at its
-    ``graded_at``. One with no attempts has no score to record."""
+    ``graded_at``. One whose attempts are worth no marks, or that has none, has
+    no score to record."""
     sittings: list[Sitting] = []
-    for manifest in store.load_all():
+    for manifest in manifests:
         if manifest.graded_at is None:
             continue
         graded_at = _aware(manifest.graded_at)
         own = [a for a in attempts if a.timestamp == graded_at]
-        if not own:
+        score_total = sum(a.max_score for a in own)
+        if score_total == 0:
             continue
         try:
             sittings.append(Sitting(
@@ -215,7 +245,7 @@ def _graded_exports(
                 title=manifest.title,
                 done_at=graded_at,
                 score_raw=sum(a.score for a in own),
-                score_total=sum(a.max_score for a in own),
+                score_total=score_total,
             ))
         except ValidationError as exc:
             papers = " ".join(sorted({a.paper_id for a in own}))
