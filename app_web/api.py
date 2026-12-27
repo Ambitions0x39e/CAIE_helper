@@ -554,9 +554,12 @@ class Api:
     def sitting(self, sitting_id: str) -> Payload:
         """One sitting with its graded questions, and what can be opened from
         it. A question with a mistake row and no attempt is read-only: there is
-        nothing to total it into."""
+        nothing to total it into. ``gone`` marks the failure where there is no
+        such sitting, as opposed to a table that cannot be read."""
         try:
-            sitting = self._sitting(sitting_id)
+            sitting = self._sittings.get(sitting_id)
+            if sitting is None:
+                return {**_invalid(KeyError(sitting_id)), "gone": True}
             attempts = [
                 r for r in self._attempts.load_all() if r.sitting_id == sitting_id
             ]
@@ -566,7 +569,7 @@ class Api:
             }
             library = {r.paper_id: r for r in self._store.load_all()}
         except (OSError, ValueError, KeyError) as exc:
-            return _unreadable(exc)
+            return {"success": False, "error": describe(exc)}
 
         def row(
             r: AttemptRecord | MistakeRecord, comment: str, editable: bool,

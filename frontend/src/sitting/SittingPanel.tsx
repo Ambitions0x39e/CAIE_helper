@@ -131,7 +131,7 @@ export function SittingPanel({
         return
       }
       notify('bad', r.error ?? '打开失败')
-      onClose()
+      if (r.gone || !detail) onClose()
     } catch (err) {
       if (!current()) return
       notify('bad', why(err))
@@ -507,7 +507,7 @@ function Marking({
 }) {
   const { shown, edit, group } = useDraft([''], async (values) => {
     const marks = numbers(values)
-    if (marks) await onEdit({ score: marks[0] })
+    if (marks && marks[0] !== q.score) await onEdit({ score: marks[0] })
   })
   // A topic the list has since lost would show as an empty box.
   const listed =

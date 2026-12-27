@@ -39,12 +39,16 @@ export interface Run {
     /** Its paper has been parsed since: that parse is what gets graded into it.
      * An earlier one can hold another attempt's answers. */
     inForce?: true
+    /** 批改 has been opened from elsewhere since. Its own parse still counts;
+     * the next one is a new attempt. */
+    left?: true
     /** Its answer PDF, or the one parsed for it since; absent when neither is
      * known. */
     answerPath?: string
   } | null
-  /** The target there was when the running parse was asked for. */
-  parsedFor: Run['target']
+  /** What the running parse was asked for: the target there was, and the paper
+   * picked, null for an uploaded mark scheme. */
+  parsedFor: { target: Run['target']; paperId: string | null } | null
   /** A score is being recorded. */
   confirming: boolean
   mcq: McqRun
@@ -111,7 +115,10 @@ function apply(run: Run, e: JobEvent): Run {
       return {
         ...run,
         previous: null,
-        paperId: e.kind === 'paper' ? paperOf(e.queue[0] ?? '') : '',
+        paperId:
+          e.kind === 'paper'
+            ? (activeTarget(run)?.paperId ?? paperOf(e.queue[0] ?? ''))
+            : '',
         kind: e.kind,
         title: e.title,
         queue: e.queue,
@@ -167,29 +174,46 @@ export function failedKeys(run: Run): string[] {
   return run.queue.filter((k) => !done.has(k)).sort(compareResultKeys)
 }
 
-/** A parse is being asked for. */
-export function parse(run: Run): Run {
-  return { ...run, parsedFor: run.target }
+/** 批改 was opened other than by asking to grade a sitting. One asked for
+ * before and never parsed for was given up, and must not be recorded over. */
+export function enter(run: Run): Run {
+  const { target, parsedFor } = run
+  if (!target) return run
+  const parsing = parsedFor?.target === target
+  if (!parsing && !target.inForce) return { ...run, target: null }
+  const left = { ...target, left: true as const }
+  return { ...run, target: left, parsedFor: parsing ? { ...parsedFor, target: left } : parsedFor }
+}
+
+/** A parse is being asked for, of the paper picked, or null for an uploaded
+ * mark scheme. */
+export function parse(run: Run, paperId: string | null): Run {
+  const target = run.target?.left ? null : run.target
+  return { ...run, target, parsedFor: { target, paperId } }
+}
+
+/** That parse was refused: back to *before*, where another one was running.
+ * That one may have landed meanwhile. */
+export function refuse(run: Run, before: Run): Run {
+  const { target, parsedFor } = before
+  if (!run.analysis || run.analysis === before.analysis) return { ...run, target, parsedFor }
+  return { ...run, target: afterParse(before, run.analysis), parsedFor: null }
 }
 
 /** A paper was analysed. The graded round stays: it can still be edited and
  * recorded. */
 function analysed(run: Run, analysis: Analysis): Run {
-  const paperId = analysis.paper_id ?? ''
-  return {
-    ...run,
-    analysis,
-    target: afterParse(run, analysis),
-    parsedFor: null,
-    mcq: { ...EMPTY.mcq, paperId },
-  }
+  const next = { ...run, analysis, target: afterParse(run, analysis), parsedFor: null }
+  const paperId = activeTarget(next)?.paperId ?? analysis.paper_id ?? ''
+  return { ...next, mcq: { ...EMPTY.mcq, paperId } }
 }
 
 /** The target once *analysis* is in: in force if it is of that paper, dropped
- * if not. One set while the parse was running waits for the next. */
+ * if not. One set while the parse was running waits for the next. The paper
+ * picked says which it is; a cover can be old or unreadable. */
 function afterParse({ target, parsedFor }: Run, analysis: Analysis): Run['target'] {
-  if (!target || target !== parsedFor) return target
-  if (tidy(target.paperId) !== tidy(analysis.paper_id)) return null
+  if (!target || target !== parsedFor?.target) return target
+  if (tidy(target.paperId) !== tidy(parsedFor.paperId ?? analysis.paper_id)) return null
   return { ...target, inForce: true, answerPath: analysis.answer_path || target.answerPath }
 }
 
@@ -204,7 +228,7 @@ export function restore(run: Run, analysis: Analysis): Run {
  * mark scheme. Grading into a sitting never picks up the last parse's: that can
  * be another attempt, and would be recorded over this one. */
 export function storedAnswer(run: Run, paperId: string | null): string {
-  if (!run.target) return run.analysis?.answer_path ?? ''
+  if (!run.target || run.target.left) return run.analysis?.answer_path ?? ''
   const own = paperId === null || tidy(paperId) === tidy(run.target.paperId)
   return own ? (run.target.answerPath ?? '') : ''
 }
@@ -212,10 +236,10 @@ export function storedAnswer(run: Run, paperId: string | null): string {
 /** As `modules.sittings.tidy_paper_id` reads a typed one. */
 const tidy = (paperId: string | undefined) => paperId?.trim().toLowerCase()
 
-/** What grading or recording *paperId* goes into; null while the target still
- * waits for its parse. */
-export function targetFor({ target }: Run, paperId: string | undefined): Run['target'] {
-  return target?.inForce && tidy(target.paperId) === tidy(paperId) ? target : null
+/** What grading the parsed paper goes into; null while the target still waits
+ * for its parse. */
+export function activeTarget({ target }: Run): Run['target'] {
+  return target?.inForce ? target : null
 }
 
 /** A new round has been asked for: clear the last one before its events land. */
@@ -259,11 +283,11 @@ export function abort(run: Run): Run {
   }
 }
 
-/** A score for *paperId* is on record in *sittingId*. A target that was
+/** A score is on record in *sittingId*. A target that was
  * recorded into is used up: another answer paper would overwrite it. One an
  * earlier round's record went past is still to come. */
-export function recorded(run: Run, paperId: string, sittingId: string | undefined): Run {
-  const target = targetFor(run, paperId)
+export function recorded(run: Run, sittingId: string | undefined): Run {
+  const target = activeTarget(run)
   if (!target || (target.sittingId !== null && target.sittingId !== sittingId)) return run
   return { ...run, target: null }
 }

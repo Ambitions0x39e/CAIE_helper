@@ -8,9 +8,9 @@ import { notify } from '../../ui/Toast'
 import { GradeStep } from './GradeStep'
 import { McqStep } from './McqStep'
 import { ResultsStep } from './ResultsStep'
-import { abort, begin, getSnapshot, patch, subscribe, why } from './run'
+import { abort, begin, enter, getSnapshot, patch, subscribe, why } from './run'
 import { SetupStep } from './SetupStep'
-import { restore, targetFor } from './state'
+import { activeTarget, restore } from './state'
 
 const STEPS = [
   { id: '0', label: '选卷' },
@@ -35,7 +35,17 @@ export function MarkTab({
   const [reached, setReached] = useState(() => (getSnapshot().queue.length > 0 ? 2 : 0))
   const [dir, setDir] = useState(1)
   /** The paper 选卷 opens on, when grading was asked for elsewhere. */
-  const [wanted, setWanted] = useState(() => getSnapshot().target?.paperId ?? '')
+  const [wanted, setWanted] = useState(() =>
+    intent?.view === 'setup' ? (intent.param ?? '') : '',
+  )
+
+  // Coming here to grade a sitting brings the `setup` intent; any other way in
+  // is a fresh start.
+  useEffect(() => {
+    if (intent?.view !== 'setup') enter()
+    // The way in is the first render's; the intent is cleared once acted on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // The analysis lives on the Python side, so a reload picks it back up
   // instead of paying for another vision-model call. An analysis already held
@@ -76,7 +86,7 @@ export function MarkTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [intent])
 
-  const rest = targetFor(run, analysis?.paper_id)?.rest
+  const rest = activeTarget(run)?.rest
 
   const furthest = Math.max(reached, analysis ? 1 : 0)
 
@@ -95,8 +105,7 @@ export function MarkTab({
     setDir(1)
     setStep(2)
     try {
-      const now = getSnapshot()
-      const sittingId = targetFor(now, now.analysis?.paper_id)?.sittingId ?? null
+      const sittingId = activeTarget(getSnapshot())?.sittingId ?? null
       const r = await (await api()).start_grading(questionIds, sittingId)
       if (r.success) return
       notify('bad', r.error ?? '无法开始批改')

@@ -1,5 +1,5 @@
 import { Ellipsis } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 
 export interface MenuItem {
   label: string
@@ -11,17 +11,7 @@ export interface MenuItem {
 /** The `···` button and the actions behind it. */
 export function Menu({ items }: { items: readonly MenuItem[] }) {
   const [open, setOpen] = useState(false)
-  const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    const onDown = (e: PointerEvent) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false)
-    }
-    document.addEventListener('pointerdown', onDown, true)
-    return () => document.removeEventListener('pointerdown', onDown, true)
-  }, [open])
 
   /** The items unmount with the focus on one of them. */
   const close = () => {
@@ -31,8 +21,13 @@ export function Menu({ items }: { items: readonly MenuItem[] }) {
 
   return (
     <div
-      ref={root}
       className="relative"
+      // The focus is on an item from the moment the menu opens, so a click
+      // elsewhere and tabbing on both end here.
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}
+      // A press inside leaves the focus where it is. WebKit gives a pressed
+      // button none, and the menu would be gone before the click arrived.
+      onMouseDown={(e) => e.preventDefault()}
       onKeyDown={(e) => {
         if (!open || e.key !== 'Escape') return
         e.stopPropagation()

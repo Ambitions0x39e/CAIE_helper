@@ -80,7 +80,7 @@ export function ResultsStep({ run }: { run: Run }) {
     try {
       const r = await (await api()).confirm_results(paperId, numeric, topicPicks, errorPicks)
       if (r.success) {
-        recorded(paperId, r.sitting_id)
+        recorded(r.sitting_id)
         notify('ok', '分数已记录')
         if (r.sitting_id) openSitting(r.sitting_id)
       } else {

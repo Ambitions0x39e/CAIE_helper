@@ -55,7 +55,8 @@ export interface PyApi {
   record_score(
     paper_id: string, score_raw: number, score_total: number, day: string,
   ): Promise<SimpleResult & { sitting_id?: string }>
-  sitting(sitting_id: string): Promise<SimpleResult & SittingDetail>
+  /** `gone` when there is no such sitting, rather than one that cannot be read. */
+  sitting(sitting_id: string): Promise<SimpleResult & SittingDetail & { gone?: boolean }>
   /** The PDF handed in for a sitting, base64. */
   answer_pdf(sitting_id: string): Promise<SimpleResult & { data: string }>
   edit_sitting(sitting_id: string, change: SittingChange): Promise<SimpleResult>

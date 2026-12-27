@@ -9,7 +9,7 @@ import { notify } from '../../ui/Toast'
 import { compareQuestionIds } from './cells'
 import { isValidManual } from './mcq'
 import { type Run, patch, patchMcq, recorded, why } from './run'
-import { targetFor } from './state'
+import { activeTarget } from './state'
 import type { Analysis } from './types'
 
 export function McqStep({ analysis, run }: { analysis: Analysis; run: Run }) {
@@ -53,11 +53,11 @@ export function McqStep({ analysis, run }: { analysis: Analysis; run: Run }) {
   const confirm = async () => {
     patch({ confirming: true })
     try {
-      const sittingId = targetFor(run, paperId)?.sittingId ?? null
+      const sittingId = activeTarget(run)?.sittingId ?? null
       const r = await (await api()).confirm_mcq(paperId, manual, sittingId)
       notify(r.success ? 'ok' : 'bad', r.success ? '分数已记录' : `记录失败：${r.error ?? ''}`)
       if (r.success) {
-        recorded(paperId, r.sitting_id)
+        recorded(r.sitting_id)
         if (r.sitting_id) openSitting(r.sitting_id)
       }
     } catch (err) {

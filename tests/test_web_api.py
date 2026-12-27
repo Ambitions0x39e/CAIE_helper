@@ -1525,6 +1525,30 @@ def test_a_sitting_lists_its_questions_with_reasons(api: Api, stored_paper) -> N
     json.dumps(out)
 
 
+def test_a_sitting_that_is_gone_is_told_from_one_that_cannot_be_read(
+    api: Api, tmp_path, monkeypatch,
+) -> None:
+    _put_sitting(api)
+
+    assert api.sitting("nope") == {
+        "success": False, "error": "找不到这次作答", "gone": True,
+    }
+
+    def locked() -> list[object]:
+        raise PermissionError(13, "locked", str(tmp_path / "attempts.csv"))
+
+    # A KeyError out of a table is not a missing sitting either.
+    def headless() -> list[object]:
+        raise KeyError("score")
+
+    for broken in (locked, headless):
+        monkeypatch.setattr(api._attempts, "load_all", broken)
+        out = api.sitting("s1")
+        assert out["success"] is False
+        assert "gone" not in out
+        assert out["error"] != "找不到这次作答"
+
+
 def test_a_migrated_sitting_shows_its_mistakes_read_only(api: Api) -> None:
     _put_sitting(api)
     api._mistakes.save_all([_mistake("Q2", "sign")])

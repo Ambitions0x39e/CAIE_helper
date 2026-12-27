@@ -5,14 +5,16 @@ import {
   EMPTY,
   type Run,
   abort,
+  activeTarget,
   begin,
+  enter,
   failedKeys,
   parse,
   recorded,
   reduce,
+  refuse,
   restore,
   storedAnswer,
-  targetFor,
 } from './state.ts'
 import type { QuestionResult } from './types.ts'
 
@@ -108,9 +110,12 @@ const sheet = (paperId: string): JobEvent => ({
 
 const target = { paperId: P, sittingId: 's1', rest: ['Q2'] }
 
-/** A parse asked for in *run* that found *paperId*'s mark scheme. */
+/** A parse of an uploaded mark scheme, which said it was *paperId*'s. */
 const parsedIn = (run: Run, paperId: string, answer_path?: string) =>
-  reduce(parse(run), { ...parsed(paperId), answer_path })
+  reduce(parse(run, null), { ...parsed(paperId), answer_path })
+
+/** The sitting a round graded now would go into. */
+const into = (run: Run) => activeTarget(run)?.sittingId ?? null
 
 const inForce = parsedIn({ ...EMPTY, target }, P)
 
@@ -149,38 +154,89 @@ test('解析下一份时上一份的批改留着，开始新一轮才清', () =>
 
 test('从某次作答进来，之后解析的同一份卷才写回去', () => {
   const old = { ...parsedIn(EMPTY, P), target }
-  assert.equal(targetFor(old, P), null)
+  assert.equal(into(old), null)
 
   const again = parsedIn(old, P)
-  assert.equal(targetFor(again, P)?.sittingId, 's1')
-  assert.deepEqual(targetFor(again, P)?.rest, ['Q2'])
-  assert.equal(targetFor(again, Q), null)
+  assert.equal(into(again), 's1')
+  assert.deepEqual(activeTarget(again)?.rest, ['Q2'])
 
   assert.equal(parsedIn(old, Q).target, null)
 })
 
 test('批改之前就开始的解析，后来才完也不算', () => {
   for (const id of [P, Q]) {
-    const run = reduce({ ...parse(EMPTY), target }, parsed(id))
+    const run = reduce({ ...parse(EMPTY, id), target }, parsed(id))
     assert.equal(run.target, target)
-    assert.equal(targetFor(run, P), null)
-    assert.equal(targetFor(parsedIn(run, P), P)?.sittingId, 's1')
+    assert.equal(into(run), null)
+    assert.equal(into(parsedIn(run, P)), 's1')
   }
 })
 
+test('中途走开，再从导航进来解析同一份卷，不写回去', () => {
+  const back = enter({ ...EMPTY, target })
+  assert.equal(back.target, null)
+  assert.equal(into(parsedIn(back, P)), null)
+})
+
+test('解析过再走开，回来还能批改那一轮，再解析就不算了', () => {
+  const back = enter(inForce)
+  assert.equal(into(back), 's1')
+  assert.equal(into(parsedIn(back, P)), null)
+  assert.equal(into(enter(back)), 's1')
+})
+
+test('解析途中走开，那次解析照样写回去，再下一次不算', () => {
+  const running = parse({ ...EMPTY, target }, P)
+  const back = reduce(enter(running), parsed(P))
+  assert.equal(into(back), 's1')
+  assert.equal(into(parsedIn(back, P)), null)
+})
+
+test('没走开，换一份答卷再解析还写回去', () => {
+  assert.equal(into(parsedIn(inForce, P, 'other.pdf')), 's1')
+})
+
+test('走开之后，选卷带的是上次解析的答卷', () => {
+  const run = enter(parsedIn({ ...EMPTY, target }, P, 'a.pdf'))
+  assert.equal(storedAnswer(run, P), 'a.pdf')
+  assert.equal(storedAnswer(run, Q), 'a.pdf')
+})
+
+test('选了已下载的卷，按选的认，不按封面上读到的认', () => {
+  const misread = reduce(parse({ ...EMPTY, target }, P), parsed(Q))
+  assert.equal(into(misread), 's1')
+  // Recorded under the paper picked, or it would miss the sitting.
+  assert.equal(misread.mcq.paperId, P)
+  assert.equal(reduce(begin(misread, 1), sheet(Q)).paperId, P)
+  assert.equal(reduce(parse({ ...EMPTY, target }, Q), parsed(P)).target, null)
+})
+
+test('解析被拒，正在跑的那次解析和 target 都不变', () => {
+  const before = { ...parse(EMPTY, P), target }
+  assert.deepEqual(refuse(parse(before, P), before), before)
+  // The older parse lands ahead of the refusal.
+  const landed = refuse(reduce(parse(before, P), parsed(P)), before)
+  assert.equal(landed.target, target)
+  assert.equal(into(landed), null)
+  assert.equal(into(parsedIn(landed, P)), 's1')
+  // One for this sitting was already running, and the student has been away.
+  const own = enter(parse({ ...EMPTY, target }, P))
+  assert.equal(into(reduce(refuse(parse(own, P), own), parsed(P))), 's1')
+  assert.equal(into(refuse(reduce(parse(own, P), parsed(P)), own)), 's1')
+})
+
 test('解析途中开始一轮批改，不影响这次解析写回去', () => {
-  const run = reduce(begin(parse({ ...EMPTY, target }), 3), parsed(P))
-  assert.equal(targetFor(run, P)?.sittingId, 's1')
+  const run = reduce(begin(parse({ ...EMPTY, target }, P), 3), parsed(P))
+  assert.equal(into(run), 's1')
 })
 
 test('记进这次作答才放掉 target', () => {
-  assert.equal(recorded(inForce, P, 's1').target, null)
-  assert.equal(recorded(inForce, Q, 's1').target, inForce.target)
+  assert.equal(recorded(inForce, 's1').target, null)
   // An earlier round of the same paper, recorded as a sitting of its own.
-  assert.equal(recorded(inForce, P, 's2').target, inForce.target)
-  assert.equal(recorded({ ...EMPTY, target }, P, 's2').target, target)
+  assert.equal(recorded(inForce, 's2').target, inForce.target)
+  assert.equal(recorded({ ...EMPTY, target }, 's2').target, target)
   const nowhere = parsedIn({ ...EMPTY, target: { ...target, sittingId: null } }, P)
-  assert.equal(recorded(nowhere, P, 's2').target, null)
+  assert.equal(recorded(nowhere, 's2').target, null)
 })
 
 test('没开始成的一轮把上一轮还回来，期间的事不丢', () => {
@@ -213,10 +269,9 @@ test('开始后、sheet 之前就失败，上一轮回来；之后失败不回�
 })
 
 test('卷号的空格和大小写不同也认得是同一份', () => {
-  const typed = { ...target, paperId: ` ${P.toUpperCase()}` }
-  assert.equal(targetFor(inForce, ` ${P.toUpperCase()} `), inForce.target)
-  assert.equal(targetFor(parsedIn({ ...EMPTY, target: typed }, P), P)?.sittingId, 's1')
-  assert.equal(targetFor(inForce, undefined), null)
+  const untidy = ` ${P.toUpperCase()} `
+  assert.equal(into(parsedIn({ ...EMPTY, target }, untidy)), 's1')
+  assert.equal(into(parsedIn({ ...EMPTY, target: { ...target, paperId: untidy } }, P)), 's1')
 })
 
 test('从某次作答进来，只带那次自己的答卷', () => {
@@ -244,13 +299,13 @@ test('读回以前的解析，不动正要批改的那次作答', () => {
     const run = restore(pending, { ready: true, paper_id: id, answer_path: 'other.pdf' })
     assert.equal(run.analysis?.paper_id, id)
     assert.equal(run.target, target)
-    assert.equal(targetFor(run, P), null)
+    assert.equal(into(run), null)
     assert.equal(storedAnswer(run, P), '')
   }
   // Read back while the parse for this sitting is still running.
-  const late = restore(parse(pending), { ready: true, paper_id: P })
-  assert.equal(targetFor(late, P), null)
-  assert.equal(targetFor(reduce(late, parsed(P)), P)?.sittingId, 's1')
+  const late = restore(parse(pending, P), { ready: true, paper_id: P })
+  assert.equal(into(late), null)
+  assert.equal(into(reduce(late, parsed(P))), 's1')
 })
 
 test('sheet 之前又交一份被拒，前一轮照样在跑，再前一轮也还在', () => {

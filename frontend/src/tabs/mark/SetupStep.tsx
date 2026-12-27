@@ -175,7 +175,7 @@ export function SetupStep({
     setProgress(begin(answerPdf !== ''))
     const page = Number(startPage)
     // Ahead of the call: a cached parse can land before it returns.
-    const undo = startParse()
+    const refused = startParse(source === 'upload' ? null : chosenId)
     try {
       const r = await (await api()).start_analysis(
         msPath,
@@ -189,7 +189,7 @@ export function SetupStep({
     } catch (err) {
       notify('bad', `解析失败：${why(err)}`)
     }
-    undo()
+    refused()
     setProgress((p) => ({ ...p, failed: true }))
     setBusy(false)
   }
