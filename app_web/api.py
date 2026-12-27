@@ -66,7 +66,7 @@ from modules.downloader import (
 from modules.exports import build_record
 from modules.grade_lines import GradeLines
 from modules.mailer import GoodNotesMailer, MailRequest
-from modules.manager import DeleteRequest, PaperManager
+from modules.manager import DeleteRequest, PaperManager, open_pdf
 from modules.marking.answer_sheet import build_answer_sheet, typeset_answers
 from modules.marking.attempts import attempts_from_results
 from modules.marking.grader import QuestionResult
@@ -484,6 +484,21 @@ class Api:
         if record is None:
             return {"success": False, "error": f"找不到 {paper_id}"}
         return self._manager.read_pdf(record, kind).model_dump(mode="json")
+
+    def open_pdf(self, item_id: str, kind: str) -> Payload:
+        """Open a paper's QP or MS, or a sitting's answer paper, in the system's
+        own viewer. By id, as `paper_pdf` and `answer_pdf` read them."""
+        try:
+            if kind == "answer":
+                path = self._sitting(item_id).answer_path
+            else:
+                record = self._paper(item_id)
+                if record is None:
+                    return {"success": False, "error": f"找不到 {item_id}"}
+                path = {"qp": record.qp_path, "ms": record.ms_path}.get(kind, "")
+        except (OSError, ValueError, KeyError) as exc:
+            return _unreadable(exc)
+        return open_pdf(path).model_dump(mode="json")
 
     def paper_questions(self, paper_id: str) -> Payload:
         """The main questions a paper can be looked at by."""

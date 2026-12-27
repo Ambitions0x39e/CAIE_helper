@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ExternalLink } from 'lucide-react'
 import { api } from '../lib/bridge'
 import type { PdfKind } from '../lib/types'
 import { BackButton } from './BackButton'
@@ -42,6 +43,15 @@ export function openAnswer(
 
 export function closePreview(): void {
   deliver?.(null)
+}
+
+async function openInSystem(id: string, kind: Shown): Promise<void> {
+  try {
+    const r = await (await api()).open_pdf(id, kind)
+    if (!r.success) notify('bad', r.error ?? '打开失败')
+  } catch (err) {
+    notify('bad', String(err instanceof Error ? err.message : err))
+  }
 }
 
 function blobUrl(base64: string): string {
@@ -142,11 +152,21 @@ function Preview({
       <div className="flex items-center gap-3">
         <BackButton onClick={onClose} />
         <span className="text-section font-bold tabular-nums">{title}</span>
-        {kind !== 'answer' && kinds.length > 1 && (
-          <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-3">
+          {kind !== 'answer' && kinds.length > 1 && (
             <SegmentedStrip items={KINDS} value={kind} onChange={onKind} />
-          </div>
-        )}
+          )}
+          <button
+            onClick={() => void openInSystem(id, kind)}
+            aria-label="用系统默认程序打开"
+            title="用系统默认程序打开"
+            className="flex size-7 shrink-0 items-center justify-center rounded-ui text-muted
+                       transition-colors hover:bg-raised hover:text-ink"
+            style={{ transitionDuration: 'var(--dur-fast)' }}
+          >
+            <ExternalLink className="size-4" aria-hidden />
+          </button>
+        </div>
       </div>
 
       {/* Both stay loaded once opened, so going from QP to MS and back returns

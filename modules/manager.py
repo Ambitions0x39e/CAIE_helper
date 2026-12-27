@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import base64
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 from pydantic import BaseModel, field_validator
@@ -45,6 +48,13 @@ class DeleteResult(BaseModel):
     error: str | None = None
 
 
+class OpenResult(BaseModel):
+    model_config = {"strict": False}
+
+    success: bool
+    error: str | None = None
+
+
 class PdfResult(BaseModel):
     model_config = {"strict": False}
 
@@ -52,6 +62,33 @@ class PdfResult(BaseModel):
     data: str = ""
     kinds: list[str] = []
     error: str | None = None
+
+
+# ---------------------------------------------------------------------------
+# System viewer
+# ---------------------------------------------------------------------------
+
+
+def _launch(path: str) -> None:
+    if sys.platform == "win32":
+        os.startfile(path)
+    else:
+        subprocess.run(["open", path], check=True, capture_output=True)
+
+
+def open_pdf(path: str) -> OpenResult:
+    """Open a PDF in whatever the system opens PDFs with.
+
+    Only a PDF: the system runs a script or a program it is handed.
+    """
+    file = Path(path)
+    try:
+        if file.suffix.lower() != ".pdf" or not file.is_file():
+            return OpenResult(success=False, error="找不到文件")
+        _launch(path)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        return OpenResult(success=False, error=f"打开失败：{describe(exc)}")
+    return OpenResult(success=True)
 
 
 # ---------------------------------------------------------------------------

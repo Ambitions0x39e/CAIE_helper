@@ -1685,6 +1685,79 @@ def test_paper_pdf_refuses_what_it_has_no_file_for(
     assert result["error"]
 
 
+# -- open_pdf ----------------------------------------------------------------
+
+
+@pytest.fixture
+def launched(monkeypatch) -> list[str]:
+    """What was handed to the system, instead of a viewer coming up."""
+    paths: list[str] = []
+    monkeypatch.setattr("modules.manager._launch", paths.append)
+    return paths
+
+
+@pytest.mark.parametrize("kind", ["qp", "ms"])
+def test_open_pdf_hands_the_papers_file_to_the_system(
+    api: Api, stored_paper, launched, kind: str,
+) -> None:
+    assert api.open_pdf(stored_paper.paper_id, kind)["success"] is True
+    assert launched == [getattr(stored_paper, f"{kind}_path")]
+
+
+def test_open_pdf_opens_a_sittings_answer_paper(
+    api: Api, tmp_path, launched,
+) -> None:
+    answers = tmp_path / "answers.pdf"
+    answers.write_bytes(b"%PDF-answers")
+    _put_sitting(api, answer_path=str(answers))
+
+    assert api.open_pdf("s1", "answer")["success"] is True
+    assert launched == [str(answers)]
+
+
+@pytest.mark.parametrize(
+    ("item_id", "kind"),
+    [("nope", "qp"), ("9709_s24_qp_12", "../../etc"), ("gone", "answer")],
+)
+def test_open_pdf_refuses_what_it_has_no_file_for(
+    api: Api, stored_paper, launched, item_id: str, kind: str,
+) -> None:
+    result = api.open_pdf(item_id, kind)
+
+    assert result["success"] is False and result["error"]
+    assert launched == []
+
+
+def test_open_pdf_launches_nothing_but_a_pdf_on_disk(
+    api: Api, stored_paper, tmp_path, launched,
+) -> None:
+    """The system runs what it is handed, so a path that is not a PDF must
+    never get there."""
+    script = tmp_path / "run.bat"
+    script.write_text("echo", encoding="utf-8")
+    Path(stored_paper.ms_path).unlink()
+    api._store.save_all([
+        stored_paper.model_copy(update={"qp_path": str(script)}),
+    ])
+
+    assert api.open_pdf(stored_paper.paper_id, "qp")["success"] is False
+    assert api.open_pdf(stored_paper.paper_id, "ms")["success"] is False
+    assert launched == []
+
+
+def test_open_pdf_reports_a_system_with_no_viewer(
+    api: Api, stored_paper, monkeypatch,
+) -> None:
+    def fail(_path: str) -> None:
+        raise OSError("no association")
+
+    monkeypatch.setattr("modules.manager._launch", fail)
+
+    result = api.open_pdf(stored_paper.paper_id, "qp")
+
+    assert result["success"] is False and result["error"]
+
+
 # -- download: preview ---------------------------------------------------------
 
 

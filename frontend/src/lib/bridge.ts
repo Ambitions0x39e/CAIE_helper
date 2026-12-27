@@ -69,6 +69,8 @@ export interface PyApi {
   paper_pdf(
     paper_id: string, kind: PdfKind,
   ): Promise<SimpleResult & { data: string; kinds: PdfKind[] }>
+  /** In the system's own viewer. For an answer the id is the sitting's. */
+  open_pdf(id: string, kind: PdfKind | 'answer'): Promise<SimpleResult>
   paper_questions(
     paper_id: string,
   ): Promise<SimpleResult & { questions: string[]; has_ms: boolean }>
