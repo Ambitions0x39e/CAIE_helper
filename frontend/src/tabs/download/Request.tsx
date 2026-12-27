@@ -198,7 +198,7 @@ export function Request({ source }: { source: DownloadSource }) {
         <div className="min-w-0 flex-1">
           <SessionPicker keep="download.request" onChange={setSession} />
         </div>
-        <Button tone="accent" onClick={runQuery} disabled={busy || !session}>
+        <Button tone="accent" onClick={runQuery} disabled={busy || !session} className="py-1!">
           查询
         </Button>
       </div>

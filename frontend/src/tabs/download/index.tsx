@@ -52,13 +52,12 @@ export function DownloadTab({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <PageTabs items={VIEWS} value={view} onChange={setView} />
-        <div className="ml-auto flex items-center gap-2">
+      <PageTabs items={VIEWS} value={view} onChange={setView}>
+        <div className="flex items-center gap-2">
           <span className="text-caption text-muted">来源</span>
           <SegmentedStrip items={SOURCES} value={source} onChange={setSource} />
         </div>
-      </div>
+      </PageTabs>
       {view === 'request' ? (
         <Request source={source} />
       ) : view === 'by_id' ? (
