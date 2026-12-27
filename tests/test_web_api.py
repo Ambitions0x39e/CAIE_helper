@@ -17,6 +17,7 @@ import base64
 import datetime
 import errno
 import json
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -25,7 +26,7 @@ import pytest
 from pydantic import ValidationError
 
 from app_web import main as host
-from app_web.api import Api, _Analysis, _invalid, _Run
+from app_web.api import Api, _Analysis, _invalid, _notes_lock, _Run
 from core.models import (
     ExportedPaper,
     ExportedQuestion,
@@ -35,6 +36,7 @@ from core.models import (
     PaperType,
     Sitting,
 )
+from core.settings import GraderConfig
 from core.storage import (
     AttemptStore,
     CSVStore,
@@ -1460,6 +1462,12 @@ def test_blank_mail_password_keeps_the_stored_one(api: Api, env_file: Path) -> N
 # -- one sitting -------------------------------------------------------------
 
 
+def _join_notes() -> None:
+    for t in threading.enumerate():
+        if t.name == "tutor-notes":
+            t.join(timeout=5)
+
+
 _EXPORT = "20260101-000000-practice"
 
 
@@ -1637,6 +1645,7 @@ def test_deleting_the_only_graded_sitting_reopens_the_export(
     )
 
     assert api.delete_sitting("s1") == {"success": True}
+    _join_notes()
 
     assert api.export_answers(_EXPORT) == {"success": False, "error": "批改后才有答案"}
     assert forgotten == [{
@@ -1653,4 +1662,49 @@ def test_a_note_that_cannot_be_forgotten_does_not_fail_the_delete(
     monkeypatch.setattr("app_web.api.forget_questions", _locked)
 
     assert api.delete_sitting(sid) == {"success": True}
+    _join_notes()
     assert api.sittings() == []
+
+
+def test_a_delete_does_not_wait_for_a_note_being_rewritten(
+    api: Api, monkeypatch,
+) -> None:
+    """The pruning waits instead, and goes by the attempts there are by then."""
+    sid = _graded_sitting(api)
+    later = api._attempts.load_all()[0].model_copy(update={"sitting_id": "later"})
+    pruned: list[list[str]] = []
+    monkeypatch.setattr(
+        "app_web.api.forget_questions",
+        lambda records, **_: pruned.append([r.sitting_id for r in records]),
+    )
+
+    with _notes_lock:
+        assert api.delete_sitting(sid) == {"success": True}
+        assert pruned == []
+        api._attempts.save_all([later])
+    _join_notes()
+
+    assert pruned == [["later"]]
+
+
+def test_a_rewrite_that_waited_reads_the_attempts_left(
+    api: Api, monkeypatch,
+) -> None:
+    sid = _graded_sitting(api)
+    del api._refresh_notes_later  # the fixture's stub
+    monkeypatch.setattr(
+        "app_web.api.GraderConfig.try_load", lambda: GraderConfig(api_key="k"),
+    )
+    seen: list[list[object]] = []
+    monkeypatch.setattr(
+        "app_web.api.refresh_notes",
+        lambda config, records, comments, **_: seen.append([*records, *comments]),
+    )
+    monkeypatch.setattr("app_web.api.forget_questions", lambda *_, **__: None)
+
+    with _notes_lock:
+        api._refresh_notes_later([(_PAPER, "1")])
+        api.delete_sitting(sid)
+    _join_notes()
+
+    assert seen == [[]]

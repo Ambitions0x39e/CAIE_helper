@@ -663,17 +663,19 @@ class Api:
 
     def delete_sitting(self, sitting_id: str) -> Payload:
         """Delete a sitting with its rows, and take its questions out of the
-        tutor notes. The answer PDF stays."""
+        tutor notes. The answer PDF stays.
+
+        The notes are pruned on a thread of their own: a rewrite holds them
+        across a model call, and the delete does not wait for that."""
         with self._write_lock:
             try:
                 gone = delete(self._book(), sitting_id)
             except _REFUSED as exc:
                 return _invalid(exc)
-        try:
-            self._forget_in_notes(gone)
-        except Exception:
-            # The sitting is gone; a note is only advice drawn from it.
-            _log.exception("tutor notes still name a deleted sitting")
+        threading.Thread(
+            target=self._forget_in_notes, args=(gone,),
+            name="tutor-notes", daemon=True,
+        ).start()
         return {"success": True}
 
     # -- manage: mistakes ----------------------------------------------------
@@ -1508,16 +1510,19 @@ class Api:
         by_component = _by_component(questions)
         if not by_component:
             return
-        records = self._attempts.load_all()
-        # A question has a row per sitting; the last one in the table wins.
-        comments = {
-            (m.paper_id, m.question_id): m.comment for m in self._mistakes.load_all()
-        }
-
         def work() -> None:
             for (subject_id, component), filed in by_component.items():
                 try:
                     with _notes_lock:
+                        # Read under the lock: a sitting deleted while this
+                        # waited must not be filed back.
+                        records = self._attempts.load_all()
+                        # A question has a row per sitting; the last one in
+                        # the table wins.
+                        comments = {
+                            (m.paper_id, m.question_id): m.comment
+                            for m in self._mistakes.load_all()
+                        }
                         refresh_notes(
                             config, records, comments,
                             subject_id=subject_id, component=component,
@@ -1531,14 +1536,19 @@ class Api:
         threading.Thread(target=work, name="tutor-notes", daemon=True).start()
 
     def _forget_in_notes(self, questions: list[tuple[str, str]]) -> None:
-        with _notes_lock:
-            # Read under the lock, so a rewrite that just ran is accounted for.
-            records = self._attempts.load_all()
-            for (subject_id, component), gone in _by_component(questions).items():
-                forget_questions(
-                    records, subject_id=subject_id, component=component,
-                    questions=gone,
-                )
+        try:
+            with _notes_lock:
+                # Read under the lock: a sitting recorded while this waited
+                # keeps its questions filed.
+                records = self._attempts.load_all()
+                for (subject_id, component), gone in _by_component(questions).items():
+                    forget_questions(
+                        records, subject_id=subject_id, component=component,
+                        questions=gone,
+                    )
+        except Exception:
+            # The sitting is gone; a note is only advice drawn from it.
+            _log.exception("tutor notes still name a deleted sitting")
 
     def tutor_notes(self, subject_id: str, component: str) -> str | None:
         """The tutor's note on one syllabus's Paper *component*, if written."""
