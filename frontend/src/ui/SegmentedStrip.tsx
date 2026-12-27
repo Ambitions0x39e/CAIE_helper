@@ -1,8 +1,10 @@
+import type { LucideIcon } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useId } from 'react'
 import { SETTLE_FAST } from './motion'
 
-/** A row of mutually exclusive choices — the nav for a tab's sub-views.
+/** A row of mutually exclusive choices about what a page shows. An item with an
+ * `Icon` is drawn as that alone, its label the button's name.
  *
  * `disabled` greys a segment out rather than removing it: the Mark tab's steps
  * have to stay visible to read as a sequence even before they are reachable.
@@ -21,7 +23,7 @@ export function SegmentedStrip<T extends string>({
   onChange,
   disabled,
 }: {
-  items: readonly { id: T; label: string }[]
+  items: readonly { id: T; label: string; Icon?: LucideIcon }[]
   value: T
   onChange: (id: T) => void
   disabled?: ReadonlySet<T>
@@ -38,6 +40,8 @@ export function SegmentedStrip<T extends string>({
             onClick={() => onChange(item.id)}
             disabled={off}
             aria-current={on}
+            aria-label={item.Icon && item.label}
+            title={item.Icon && item.label}
             className={`relative rounded-[4px] px-2.5 py-1 text-caption transition-colors ${
               off ? 'text-faint' : on ? 'text-ink' : 'text-muted hover:text-ink'
             }`}
@@ -52,7 +56,9 @@ export function SegmentedStrip<T extends string>({
             )}
             {/* Above the highlight, which is painted over the button's own
                 background box. */}
-            <span className="relative">{item.label}</span>
+            <span className="relative">
+              {item.Icon ? <item.Icon className="my-0.5 size-4" aria-hidden /> : item.label}
+            </span>
           </button>
         )
       })}

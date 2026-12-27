@@ -13,7 +13,6 @@ import { SettingsTab } from './tabs/settings'
 import { CommandPalette } from './ui/CommandPalette'
 import { OVERLAY_ROOT } from './ui/Overlay'
 import { PdfPreviewHost, closePreview, openPreview } from './ui/PdfPreview'
-import { PushTrack } from './ui/PushTrack'
 import { ToastHost } from './ui/Toast'
 
 const TABS = [
@@ -35,24 +34,19 @@ declare global {
 
 export default function App() {
   const [tab, setTab] = useState<TabId>('overview')
-  const [dir, setDir] = useState(1)
   const [connected, setConnected] = useState<boolean | null>(null)
   const [palette, setPalette] = useState(false)
   /** What the palette last asked for. Handed to the destination tab as a prop
-   * rather than broadcast: `PushTrack` keys on the step, so switching tabs
-   * unmounts one and mounts the other, and an event would have been sent
-   * before anyone was listening. Cleared once the tab has acted on it, so the
-   * same command works twice in a row. */
+   * rather than broadcast: switching tabs unmounts one and mounts the other,
+   * and an event would have been sent before anyone was listening. Cleared once
+   * the tab has acted on it, so the same command works twice in a row. */
   const [intent, setIntent] = useState<Intent | null>(null)
-
-  const index = TABS.findIndex((t) => t.id === tab)
 
   const go = (id: TabId) => {
     // Both cover the content area, so a tab switched under them would look
     // like the click did nothing.
     closePreview()
     closeSitting()
-    setDir(TABS.findIndex((t) => t.id === id) > index ? 1 : -1)
     setTab(id)
   }
 
@@ -152,28 +146,30 @@ export default function App() {
         className="relative min-w-0 flex-1 overflow-hidden bg-page pt-(--titlebar)"
         style={{ '--spacing': '0.275rem' } as React.CSSProperties}
       >
-        <div className="h-full overflow-y-auto px-7 pb-6 pt-[max(0px,calc(var(--spacing)*6_-_var(--titlebar)))]">
+        {/* Keyed, so every tab opens at its top. */}
+        <div
+          key={tab}
+          className="h-full overflow-y-auto px-7 pb-6 pt-[max(0px,calc(var(--spacing)*6_-_var(--titlebar)))]"
+        >
           {connected === false && (
             <div className="mb-3 rounded-ui border border-hairline bg-panel px-3 py-2 text-caption text-warn">
               {BRIDGE_ABSENT}
             </div>
           )}
 
-          <PushTrack step={index} dir={dir}>
-            {tab === 'overview' ? (
-              <OverviewTab navigate={run} />
-            ) : tab === 'download' ? (
-              <DownloadTab intent={intent} onConsumed={consumed} />
-            ) : tab === 'manage' ? (
-              <ManageTab intent={intent} onConsumed={consumed} navigate={run} />
-            ) : tab === 'practice' ? (
-              <PracticeTab intent={intent} onConsumed={consumed} navigate={run} />
-            ) : tab === 'mark' ? (
-              <MarkTab intent={intent} onConsumed={consumed} />
-            ) : (
-              <SettingsTab intent={intent} onConsumed={consumed} />
-            )}
-          </PushTrack>
+          {tab === 'overview' ? (
+            <OverviewTab navigate={run} />
+          ) : tab === 'download' ? (
+            <DownloadTab intent={intent} onConsumed={consumed} />
+          ) : tab === 'manage' ? (
+            <ManageTab intent={intent} onConsumed={consumed} navigate={run} />
+          ) : tab === 'practice' ? (
+            <PracticeTab intent={intent} onConsumed={consumed} navigate={run} />
+          ) : tab === 'mark' ? (
+            <MarkTab intent={intent} onConsumed={consumed} />
+          ) : (
+            <SettingsTab intent={intent} onConsumed={consumed} />
+          )}
         </div>
         <div id={OVERLAY_ROOT} className="pointer-events-none absolute inset-x-0 top-(--titlebar) bottom-0 z-10" />
       </main>

@@ -1,6 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { BookOpen, ChevronDown, FileText, Hash, Pencil, Send, Trash2 } from 'lucide-react'
+import {
+  BookOpen,
+  ChevronDown,
+  FileText,
+  Hash,
+  LayoutGrid,
+  List,
+  Pencil,
+  Send,
+  Trash2,
+} from 'lucide-react'
 import { motion } from 'motion/react'
 import { api } from '../../lib/bridge'
 import type { Intent } from '../../lib/commands'
@@ -24,8 +34,8 @@ import { patch, why } from '../mark/run'
 import { QuestionView } from './QuestionView'
 
 const LAYOUTS = [
-  { id: 'icons', label: '图标' },
-  { id: 'detail', label: '详细信息' },
+  { id: 'icons', label: '图标', Icon: LayoutGrid },
+  { id: 'detail', label: '详细信息', Icon: List },
 ] as const
 type LayoutId = (typeof LAYOUTS)[number]['id']
 
@@ -231,17 +241,17 @@ export function Organize({
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-3">
-        <SegmentedStrip items={LAYOUTS} value={layout} onChange={setLayout} />
-        <div className="ml-auto flex items-center gap-3">
-          <label className="flex items-center gap-1.5 text-caption text-muted">
-            <input
-              type="checkbox"
-              checked={hideCompleted}
-              onChange={(e) => setHideCompleted(e.target.checked)}
-            />
-            隐藏已完成
-          </label>
-          <SegmentedStrip items={ORDERS} value={order} onChange={setOrder} />
+        <SegmentedStrip items={ORDERS} value={order} onChange={setOrder} />
+        <label className="flex items-center gap-1.5 text-caption text-muted">
+          <input
+            type="checkbox"
+            checked={hideCompleted}
+            onChange={(e) => setHideCompleted(e.target.checked)}
+          />
+          隐藏已完成
+        </label>
+        <div className="ml-auto">
+          <SegmentedStrip items={LAYOUTS} value={layout} onChange={setLayout} />
         </div>
       </div>
 
