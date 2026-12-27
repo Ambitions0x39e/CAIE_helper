@@ -13,6 +13,7 @@ from modules.marking.grader import (
     MarkDetail,
     QuestionResult,
     grade_question,
+    listed_marks,
     parse_grading_result,
 )
 
@@ -307,6 +308,49 @@ def test_total_is_summed_from_the_awarded_codes() -> None:
         "marks": [{"code": "B2", "awarded": True, "reason": ""}] * 2,
     })
     assert parse_grading_result(over).total == 2
+
+
+@pytest.mark.parametrize(
+    ("maximum", "codes", "missed", "total"),
+    [
+        # 9618 s25 P31 Q1b: marking points numbered MP1, MP2 …
+        (4, ["MP1", "MP2", "MP3", "MP4"], "MP2", 3),
+        (5, ["MP1", "MP7", "MP12"], "MP1", 2),
+        # 9701 w25 P23: numbered M1, M2 … under the letter of a method mark.
+        (4, ["M1", "M2", "M3", "M4"], "M4", 3),
+        (2, ["M1", "M2"], "M1", 1),
+        (3, ["M2", "M3"], "M3", 1),
+        # 9702 w25 P44 Q10c: B2 is worth two, and the values fill the maximum.
+        (3, ["B1", "B2"], "B1", 2),
+        # Every B2 is worth two, over the maximum or not.
+        (4, ["B2", "B2", "B1"], "B1", 4),
+    ],
+)
+def test_a_numbered_marking_point_is_worth_one(
+    maximum: int, codes: list[str], missed: str, total: int,
+) -> None:
+    result = parse_grading_result(json.dumps({
+        "question": "Q1", "max": maximum,
+        "marks": [
+            {"code": c, "awarded": c != missed, "reason": ""} for c in codes
+        ],
+    }))
+
+    assert result.total == total
+
+
+def test_numbered_marking_points_left_out_are_missed() -> None:
+    """Three points of a five-mark question account for three marks, whatever
+    their numbers add up to."""
+    result = parse_grading_result(json.dumps({
+        "question": "Q1", "max": 5,
+        "marks": [
+            {"code": c, "awarded": True, "reason": ""}
+            for c in ("MP1", "MP2", "MP3")
+        ],
+    }))
+
+    assert listed_marks(result) == 3
 
 
 @pytest.mark.parametrize("pt", [PaperType.MATH, PaperType.PHYSICS])

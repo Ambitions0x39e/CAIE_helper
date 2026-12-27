@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+from itertools import pairwise
 
 from openai import OpenAI
 from pydantic import BaseModel
@@ -170,22 +171,40 @@ class QuestionResult(BaseModel):
     paper_id: str = ""
 
 
-def mark_value(code: str) -> int:
-    """What one marking point is worth: the digits closing its code.
+_CODE_RE = re.compile(r"([A-Za-z]*)\s*(\d+)\s*$")
 
-    ``B2`` → 2, ``M1`` → 1, ``DM1`` → 1. A code without them counts 1.
+
+def _mark_values(marks: list[MarkDetail], maximum: int) -> list[int]:
+    """What each marking point is worth.
+
+    The digits closing a code are its value — ``B2`` is worth 2, ``DM1`` 1 —
+    except where a mark scheme numbers its points, each then worth 1. Computer
+    Science prints ``MP1, MP2 …``. Chemistry prints ``M1, M2 …``, the letter of
+    a method mark, told apart by numbers that only climb and that, read as
+    values, come to more than the question's maximum. A code without digits
+    counts 1.
     """
-    m = _MARK_VALUE_RE.search(code)
-    return int(m.group(1)) if m else 1
-
-
-_MARK_VALUE_RE = re.compile(r"(\d+)\s*$")
+    codes = [m.groups() if (m := _CODE_RE.search(d.code)) else ("", "1") for d in marks]
+    values = [1 if letters.upper() == "MP" else int(n) for letters, n in codes]
+    if sum(values) <= maximum:
+        return values
+    by_letters: dict[str, list[int]] = {}
+    for letters, n in codes:
+        by_letters.setdefault(letters, []).append(int(n))
+    numbered = {
+        letters for letters, ns in by_letters.items()
+        if len(ns) > 1 and all(a < b for a, b in pairwise(ns))
+    }
+    return [
+        1 if letters in numbered else value
+        for (letters, _), value in zip(codes, values, strict=True)
+    ]
 
 
 def listed_marks(result: QuestionResult) -> int:
     """The marks the reply accounts for, awarded or not. Short of ``max``
     means a marking point was left out of ``marks`` altogether."""
-    return sum(mark_value(m.code) for m in result.marks)
+    return sum(_mark_values(result.marks, result.max))
 
 
 def grade_question(
@@ -305,7 +324,8 @@ def parse_grading_result(raw: str) -> QuestionResult:
         raise ValueError(f"Missing fields in result: {missing}")
 
     marks = [MarkDetail(**m) for m in data["marks"]]
-    awarded = sum(mark_value(m.code) for m in marks if m.awarded)
+    values = _mark_values(marks, data["max"])
+    awarded = sum(v for m, v in zip(marks, values, strict=True) if m.awarded)
     topic = data.get("topic")
     error_type = data.get("error_type")
     return QuestionResult(
