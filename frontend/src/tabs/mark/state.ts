@@ -32,7 +32,14 @@ export interface Run {
   topicPicks: Record<string, string | null>
   errorPicks: Record<string, ErrorType | null>
   /** The sitting grading was started from, and the questions it still lacks. */
-  target: { paperId: string; sittingId: string | null; rest: string[] } | null
+  target: {
+    paperId: string
+    sittingId: string | null
+    rest: string[]
+    /** Its answer PDF, or the one parsed for it since; absent when neither is
+     * known. */
+    answerPath?: string
+  } | null
   /** A score is being recorded. */
   confirming: boolean
   mcq: McqRun
@@ -158,12 +165,28 @@ export function failedKeys(run: Run): string[] {
  * recorded. A target stays only if it is of this paper. */
 function analysed(run: Run, analysis: Analysis): Run {
   const paperId = analysis.paper_id ?? ''
+  const target = targetFor(run, paperId)
+  const answerPath = analysis.answer_path
   return {
     ...run,
     analysis,
-    target: targetFor(run, paperId),
+    target: target && answerPath ? { ...target, answerPath } : target,
     mcq: { ...EMPTY.mcq, paperId },
   }
+}
+
+/** An analysis made before this page was loaded. It says nothing about the
+ * sitting grading is being started from. */
+export function restore(run: Run, analysis: Analysis): Run {
+  return { ...reduce(run, { ...analysis, type: 'analysis' }), target: run.target }
+}
+
+/** The answer PDF 选卷 starts with, for *paperId* or, when null, an uploaded
+ * mark scheme. Grading into a sitting never picks up the last parse's: that can
+ * be another attempt, and would be recorded over this one. */
+export function storedAnswer(run: Run, paperId: string | null): string {
+  if (!run.target) return run.analysis?.answer_path ?? ''
+  return paperId === null || targetFor(run, paperId) ? (run.target.answerPath ?? '') : ''
 }
 
 /** As `modules.sittings.tidy_paper_id` reads a typed one. */

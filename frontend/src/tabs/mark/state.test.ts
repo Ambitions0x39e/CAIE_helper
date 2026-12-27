@@ -9,6 +9,8 @@ import {
   failedKeys,
   recorded,
   reduce,
+  restore,
+  storedAnswer,
   targetFor,
 } from './state.ts'
 import type { QuestionResult } from './types.ts'
@@ -184,6 +186,35 @@ test('卷号的空格和大小写不同也认得是同一份', () => {
   assert.equal(targetFor({ ...EMPTY, target }, ` ${P.toUpperCase()} `), target)
   assert.equal(targetFor({ ...EMPTY, target: typed }, P), typed)
   assert.equal(targetFor({ ...EMPTY, target }, undefined), null)
+})
+
+test('从某次作答进来，只带那次自己的答卷', () => {
+  const old = { ready: true, paper_id: P, answer_path: 'other.pdf' }
+  const run: Run = { ...EMPTY, analysis: old, target }
+  assert.equal(storedAnswer(run, P), '')
+  const own = { ...run, target: { ...target, answerPath: 'own.pdf' } }
+  assert.equal(storedAnswer(own, P), 'own.pdf')
+  assert.equal(storedAnswer(own, null), 'own.pdf')
+  assert.equal(storedAnswer(own, Q), '')
+  // Parsed since: that is the answer paper this sitting is being graded from.
+  const parsedAgain = reduce(own, { ...parsed(P), answer_path: 'new.pdf' })
+  assert.equal(storedAnswer(parsedAgain, P), 'new.pdf')
+})
+
+test('平时进批改，带的是上次解析的答卷', () => {
+  const analysis = { ready: true, paper_id: P, answer_path: 'last.pdf' }
+  assert.equal(storedAnswer({ ...EMPTY, analysis }, Q), 'last.pdf')
+  assert.equal(storedAnswer(EMPTY, P), '')
+})
+
+test('读回以前的解析，不动正要批改的那次作答', () => {
+  const pending = { ...EMPTY, target }
+  for (const id of [P, Q]) {
+    const run = restore(pending, { ready: true, paper_id: id, answer_path: 'other.pdf' })
+    assert.equal(run.analysis?.paper_id, id)
+    assert.equal(run.target, target)
+    assert.equal(storedAnswer(run, P), '')
+  }
 })
 
 test('sheet 之前又交一份被拒，前一轮照样在跑，再前一轮也还在', () => {

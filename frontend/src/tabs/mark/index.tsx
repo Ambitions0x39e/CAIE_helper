@@ -10,7 +10,7 @@ import { McqStep } from './McqStep'
 import { ResultsStep } from './ResultsStep'
 import { abort, begin, getSnapshot, patch, subscribe, why } from './run'
 import { SetupStep } from './SetupStep'
-import { reduce, targetFor } from './state'
+import { restore, targetFor } from './state'
 
 const STEPS = [
   { id: '0', label: '选卷' },
@@ -45,7 +45,7 @@ export function MarkTab({
       .then((a) => a.analysis())
       .then((a) => {
         if (a.ready && !getSnapshot().analysis)
-          patch(reduce(getSnapshot(), { ...a, type: 'analysis' }))
+          patch(restore(getSnapshot(), a))
       })
       .catch(() => undefined)
   }, [])
@@ -123,7 +123,7 @@ export function MarkTab({
       />
       <PushTrack step={step} dir={dir}>
         {step === 0 ? (
-          <SetupStep key={wanted} analysis={analysis} wanted={wanted} />
+          <SetupStep key={wanted} run={run} wanted={wanted} />
         ) : step === 1 && analysis?.paper_type === 'mcq' ? (
           // MCQ detects and scores in one place — there is no per-question
           // mark scheme to review afterwards, so it has no third step.

@@ -23,8 +23,7 @@ export function Menu({ items }: { items: readonly MenuItem[] }) {
     return () => document.removeEventListener('pointerdown', onDown, true)
   }, [open])
 
-  /** The items unmount with the focus on one of them, and a panel only hears
-   * Esc while the focus is inside it. */
+  /** The items unmount with the focus on one of them. */
   const close = () => {
     trigger.current?.focus()
     setOpen(false)

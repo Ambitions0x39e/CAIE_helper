@@ -18,6 +18,9 @@ const CORNER = 7
  * through shrinking. */
 const TEARDOWN_MS = 460
 
+/** The open panels, the topmost last. */
+const stack: object[] = []
+
 /** `clip-path` insets that show only `rect` of the host.
  *
  * Both ends must have identical structure — same function, same count of
@@ -72,18 +75,32 @@ export function Overlay({
     return () => clearTimeout(timer)
   }, [open])
 
-  const panel = useRef<HTMLDivElement>(null)
+  const close = useRef(onClose)
+  useEffect(() => {
+    close.current = onClose
+  })
 
-  // Esc reaches a panel only while the focus is inside it. Panels stack, and
-  // the button that opened this one is in the panel underneath.
+  // Heard on the document: the focus can be in the panel underneath, where the
+  // button that opened this one is, or nowhere, once the control that had it
+  // is replaced by what it opened.
   useEffect(() => {
     if (!open) return
-    const opener = document.activeElement
-    const mine = panel.current
-    mine?.focus({ preventScroll: true })
+    const me = {}
+    stack.push(me)
+    const onKey = (e: KeyboardEvent) => {
+      // Whatever closes on Esc above the panels has the key: a dropdown marks
+      // it handled, and a modal dialog is still open at this point.
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      if (stack.at(-1) !== me || document.querySelector('dialog[open]')) return
+      // One press closes one panel, even if the next is on top by the time its
+      // own listener runs.
+      e.preventDefault()
+      close.current()
+    }
+    document.addEventListener('keydown', onKey)
     return () => {
-      const inside = mine?.contains(document.activeElement)
-      if (inside && opener instanceof HTMLElement) opener.focus({ preventScroll: true })
+      stack.splice(stack.indexOf(me), 1)
+      document.removeEventListener('keydown', onKey)
     }
   }, [open])
 
@@ -98,18 +115,13 @@ export function Overlay({
 
   return createPortal(
     <motion.div
-      ref={panel}
       className="pointer-events-auto absolute inset-0 overflow-y-auto bg-page px-7 py-6"
       initial={{ clipPath: closed, opacity: 0 }}
       animate={
         open ? { clipPath: OPEN_CLIP, opacity: 1 } : { clipPath: closed, opacity: 0 }
       }
       transition={SETTLE}
-      // A dropdown open in the panel takes the key first and marks it handled.
-      onKeyDown={(e) => e.key === 'Escape' && !e.defaultPrevented && onClose()}
       tabIndex={-1}
-      // No focus ring: it would frame the whole content area.
-      style={{ boxShadow: 'none' }}
     >
       {children}
     </motion.div>,

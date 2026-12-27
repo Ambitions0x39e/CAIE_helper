@@ -8,8 +8,9 @@ import { Select } from '../../ui/Select'
 import { StepButton } from '../../ui/StepButton'
 import { TextInput } from '../../ui/TextInput'
 import { notify } from '../../ui/Toast'
-import { why } from './run'
+import { type Run, why } from './run'
 import { type ParseProgress, begin, nextProgress, parseSteps } from './stage'
+import { storedAnswer } from './state'
 import type { Analysis } from './types'
 
 type Source = 'downloaded' | 'upload'
@@ -55,13 +56,14 @@ function parsedSummary(a: Analysis): string {
 }
 
 export function SetupStep({
-  analysis,
+  run,
   wanted,
 }: {
-  analysis: Analysis | null
+  run: Run
   /** The paper to start on; '' leaves the choice open. */
   wanted: string
 }) {
+  const { analysis } = run
   const [papers, setPapers] = useState<PaperRecord[]>([])
   const [source, setSource] = useState<Source>('downloaded')
   const [syllabus, setSyllabus] = useState('')
@@ -78,14 +80,6 @@ export function SetupStep({
   const [busy, setBusy] = useState(false)
   const [cached, setCached] = useState(false)
   const [progress, setProgress] = useState<ParseProgress>(() => begin(false))
-
-  /** The answer paper this step will parse: the one just picked, or — after a
-   * reload — the one the stored analysis was made against. The analysis lives
-   * on the Python side and outlives the page, so the file the user chose has
-   * to be read back off it rather than left in local state that does not. An
-   * analysis of another paper than the one asked for has the wrong answers. */
-  const stored = wanted === '' || analysis?.paper_id === wanted ? analysis?.answer_path : null
-  const answerPdf = answerPath || stored || ''
 
   useEffect(() => {
     api()
@@ -143,6 +137,12 @@ export function SetupStep({
   const chosenId = filtered.includes(paperId) ? paperId : (filtered[0] ?? '')
   const chosen = papers.find((p) => p.paper_id === chosenId)
   const msPath = source === 'upload' ? uploadPath : (chosen?.ms_path ?? '')
+
+  /** The answer paper this step will parse: the one just picked, or — after a
+   * reload — the one the stored analysis was made against. The analysis lives
+   * on the Python side and outlives the page, so the file the user chose has
+   * to be read back off it rather than left in local state that does not. */
+  const answerPdf = answerPath || storedAnswer(run, source === 'upload' ? null : chosenId)
 
   // A component the syllabus config records takes its grading path from there;
   // the radios are only for one it does not. Keyed by path so an answer that

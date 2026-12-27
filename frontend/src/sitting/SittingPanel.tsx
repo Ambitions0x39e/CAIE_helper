@@ -235,7 +235,8 @@ function Loaded({
   const grade = (only?: string[]) => {
     if (whole) {
       const rest = (only ?? []).map(questionOf)
-      patch({ target: { paperId: sitting.source, sittingId: id, rest } })
+      const answerPath = detail.has_answer ? sitting.answer_path : undefined
+      patch({ target: { paperId: sitting.source, sittingId: id, rest, answerPath } })
       navigate({ tab: 'mark', view: 'setup', param: sitting.source })
     } else if (record) {
       void handBack(record, navigate, { sittingId: id, only })
