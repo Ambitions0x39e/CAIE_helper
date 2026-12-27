@@ -204,6 +204,7 @@ config has no in-app editor — `data/syllabus_config.json` is edited by hand.
   sitting and PDF preview hosts, and the overlay root that full-cover panels
   portal into. It opens on 总览.
 - `frontend/src/tabs/<tab>/` — one directory per tab. `overview/` is the page
+  (the ring, a row per syllabus with its scores as `Dots`, the topics that lost the most marks, the papers not done yet, the exports not handed back — one can be hidden, remembered in localStorage — and the last sittings)
   plus `SyllabusPanel` (one syllabus: `TrendChart`, weak topics that open 专项练习 filled in, tutor note, the scores of its complete whole papers);
   `manage/` splits into `Organize` (卷子, icon / detail layouts), `Sittings`
   (作答记录) and `QuestionView` (看题, opened from a paper, a sitting, a mistake or 仅预览); `practice/` into
@@ -227,8 +228,10 @@ config has no in-app editor — `data/syllabus_config.json` is edited by hand.
 - `frontend/src/ui/` — the shared primitives. `Overlay` is the full-cover panel
   (portal + clip-path grow from the clicked rect); `PdfPreview` the paper reader
   built on it, one host at the app root, showing the PDF in the webview's own
-  viewer from a blob URL; `PushTrack` the sliding
-  N-step track; `StepButton` the accent button that becomes a dot-and-line
+  viewer from a blob URL; `PageTabs` the pages inside a tab, set as headings;
+  `SegmentedStrip` a choice about what a page shows; `PushTrack` the sliding
+  track for steps (批改) and for going a level down (设置) — switching tabs or
+  pages does not slide; `StepButton` the accent button that becomes a dot-and-line
   step track while its job runs (解析 and 生成; each caller folds its own job
   events into `Step[]`); `motion.ts` the two springs everything animates on.
 
