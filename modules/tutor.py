@@ -313,3 +313,40 @@ def refresh_notes(
     note = notes_path(subject_id, component)
     note.write_text(render_note(profile, ledger), encoding="utf-8")
     return note
+
+
+def forget_questions(
+    records: Iterable[AttemptRecord],
+    *,
+    subject_id: str,
+    component: str,
+    questions: Iterable[tuple[str, str]],
+) -> None:
+    """Take deleted *questions* out of the ledger and note, without the model.
+
+    ``records`` is every attempt row left. A question that still has one keeps
+    its filing; a component with none loses both files.
+    """
+    path = ledger_path(subject_id, component)
+    records = list(records)
+    profile = component_profile(records, subject_id, component)
+    if profile is None:
+        path.unlink(missing_ok=True)
+        notes_path(subject_id, component).unlink(missing_ok=True)
+        return
+    if not path.exists():
+        return
+    left = {
+        (r.paper_id, r.question_id)
+        for r in component_rows(records, subject_id, component)
+    }
+    gone: dict[str, set[str]] = {}
+    for paper, question in set(questions) - left:
+        gone.setdefault(paper, set()).add(question)
+    ledger = Ledger.model_validate_json(path.read_text(encoding="utf-8"))
+    for paper, only in gone.items():
+        ledger = file_paper(ledger, paper, [], {}, only=only)
+    path.write_text(ledger.model_dump_json(indent=2), encoding="utf-8")
+    notes_path(subject_id, component).write_text(
+        render_note(profile, ledger), encoding="utf-8",
+    )

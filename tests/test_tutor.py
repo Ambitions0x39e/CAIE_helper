@@ -260,6 +260,52 @@ def test_refiling_one_question_leaves_its_papers_others_alone(
     ]
 
 
+def _written_notes() -> tuple[Path, Path]:
+    path = tutor.ledger_path("9231", "4")
+    path.parent.mkdir(parents=True)
+    path.write_text(Ledger(patterns=[Pattern(
+        id="p1", topic_id="4.4", text="Wilcoxon T 取错",
+        hits=[(_S23, "Q3a"), (_S25, "Q2a")],
+    )]).model_dump_json(), encoding="utf-8")
+    note = tutor.notes_path("9231", "4")
+    note.write_text("旧笔记\n", encoding="utf-8")
+    return path, note
+
+
+def test_forgetting_a_question_takes_it_out_of_the_note(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(app_settings, "base_dir", tmp_path)
+    path, note = _written_notes()
+    sent = _fake_model(monkeypatch, [])
+    left = [r for r in _records() if (r.paper_id, r.question_id) != (_S23, "Q3a")]
+
+    tutor.forget_questions(
+        left, subject_id="9231", component="4", questions=[(_S23, "Q3a")],
+    )
+
+    saved = Ledger.model_validate_json(path.read_text(encoding="utf-8"))
+    assert [(p.text, p.hits) for p in saved.patterns] == [
+        ("Wilcoxon T 取错", [(_S25, "Q2a")]),
+    ]
+    assert "Non-parametric tests 1题 3/6分" in note.read_text(encoding="utf-8")
+    assert sent == []
+
+
+def test_forgetting_the_last_question_removes_both_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(app_settings, "base_dir", tmp_path)
+    path, note = _written_notes()
+
+    tutor.forget_questions(
+        [], subject_id="9231", component="4",
+        questions=[(_S23, "Q3a"), (_S25, "Q2a")],
+    )
+
+    assert not path.exists() and not note.exists()
+
+
 def test_the_grading_path_cannot_reach_the_notes() -> None:
     """Blind grading: nothing the grader imports may import the profile or
     the notes, so no prompt it builds can carry them."""
