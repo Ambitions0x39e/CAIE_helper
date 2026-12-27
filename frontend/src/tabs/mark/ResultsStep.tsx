@@ -16,7 +16,7 @@ import {
   resultKey,
   scoreBand,
 } from './cells'
-import { type Run, getSnapshot, patch, recorded, retry } from './run'
+import { type Run, getSnapshot, patch, recorded, retry, why } from './run'
 import { failedKeys } from './state'
 import { ERROR_LABELS, type ErrorType, type QuestionResult } from './types'
 
@@ -33,7 +33,7 @@ export function ResultsStep({ run }: { run: Run }) {
 
   // A whole paper's topics follow the paper id typed below. A list that is
   // not there is not stored: grading may still be fetching the syllabus.
-  const missing = whole && run.topics[paperId] === undefined
+  const missing = whole && paperId !== '' && run.topics[paperId] === undefined
   useEffect(() => {
     if (!missing) return
     api()
@@ -85,14 +85,16 @@ export function ResultsStep({ run }: { run: Run }) {
     try {
       const r = await (await api()).confirm_results(paperId, numeric, topicPicks, errorPicks)
       if (r.success) {
-        recorded()
+        recorded(paperId)
         notify('ok', '分数已记录')
       } else {
         notify('bad', `记录失败：${r.error ?? ''}`)
       }
+    } catch (err) {
+      notify('bad', `记录失败：${why(err)}`)
+    } finally {
       // A failed confirm can still have written the sitting.
       void reloadSittings()
-    } finally {
       patch({ confirming: false })
     }
   }

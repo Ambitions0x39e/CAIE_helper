@@ -7,7 +7,8 @@ import { TextInput } from '../../ui/TextInput'
 import { notify } from '../../ui/Toast'
 import { compareQuestionIds } from './cells'
 import { isValidManual } from './mcq'
-import { type Run, patch, patchMcq, recorded } from './run'
+import { type Run, patch, patchMcq, recorded, why } from './run'
+import { targetFor } from './state'
 import type { Analysis } from './types'
 
 export function McqStep({ analysis, run }: { analysis: Analysis; run: Run }) {
@@ -28,11 +29,14 @@ export function McqStep({ analysis, run }: { analysis: Analysis; run: Run }) {
     patchMcq({ busy: true, scored: null })
     notify('warn', '正在识别答案…')
     const name = qpPath.split(/[\\/]/).pop() ?? ''
-    const r = await (await api()).start_mcq_detection(qpPath, name)
-    if (!r.success) {
+    try {
+      const r = await (await api()).start_mcq_detection(qpPath, name)
+      if (r.success) return
       notify('bad', `识别失败：${r.error ?? ''}`)
-      patchMcq({ busy: false })
+    } catch (err) {
+      notify('bad', `识别失败：${why(err)}`)
     }
+    patchMcq({ busy: false })
   }
 
   const score = async () => {
@@ -44,12 +48,15 @@ export function McqStep({ analysis, run }: { analysis: Analysis; run: Run }) {
   const confirm = async () => {
     patch({ confirming: true })
     try {
-      const r = await (await api()).confirm_mcq(paperId, manual, run.target?.sittingId ?? null)
-      if (r.success) recorded()
+      const sittingId = targetFor(run, paperId)?.sittingId ?? null
+      const r = await (await api()).confirm_mcq(paperId, manual, sittingId)
+      if (r.success) recorded(paperId)
+      notify(r.success ? 'ok' : 'bad', r.success ? '分数已记录' : `记录失败：${r.error ?? ''}`)
+    } catch (err) {
+      notify('bad', `记录失败：${why(err)}`)
+    } finally {
       // A failed confirm can still have written the sitting.
       void reloadSittings()
-      notify(r.success ? 'ok' : 'bad', r.success ? '分数已记录' : `记录失败：${r.error ?? ''}`)
-    } finally {
       patch({ confirming: false })
     }
   }

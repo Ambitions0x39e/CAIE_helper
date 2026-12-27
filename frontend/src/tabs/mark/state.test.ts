@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { JobEvent } from '../../lib/jobs.ts'
-import { EMPTY, type Run, analysed, failedKeys, reduce } from './state.ts'
+import {
+  EMPTY,
+  type Run,
+  abort,
+  begin,
+  failedKeys,
+  recorded,
+  reduce,
+  targetFor,
+} from './state.ts'
 import type { QuestionResult } from './types.ts'
 
 const P = '9702_s23_qp_21'
@@ -79,21 +88,93 @@ test('识别结果进状态，识别时填过的手动答案留着', () => {
   assert.equal(reduce(run, { type: 'finished', job: '识别答案' }).mcq.busy, false)
 })
 
-test('解析了另一份卷，上一轮的结果、改动、识别结果全清', () => {
+const Q = '9702_s23_qp_22'
+
+const parsed = (paperId: string) => ({ type: 'analysis' as const, ready: true, paper_id: paperId })
+
+const sheet = (paperId: string): JobEvent => ({
+  type: 'sheet',
+  kind: 'paper',
+  export_id: null,
+  title: '',
+  queue: [`${paperId}:Q1`],
+  max: { [`${paperId}:Q1`]: 5 },
+  topics: {},
+  skipped: [],
+})
+
+const target = { paperId: P, sittingId: 's1', rest: ['Q2'] }
+
+const roundOfA = (run: Run) => ({
+  queue: run.queue,
+  results: run.results,
+  scores: run.scores,
+  topicPicks: run.topicPicks,
+  errorPicks: run.errorPicks,
+  paperId: run.paperId,
+})
+
+test('解析下一份时上一份的批改留着，开始新一轮才清', () => {
   const before: Run = {
     ...graded,
-    target: { paperId: P, sittingId: 's1', rest: ['Q2'] },
-    mcq: { ...EMPTY.mcq, detected: { '1': 'A' }, manual: { '2': 'B' } },
+    target,
+    mcq: { ...EMPTY.mcq, detected: { '1': 'A' }, manual: { '2': 'B' }, qpPath: 'a.pdf' },
   }
-  const other = '9702_s23_qp_22'
-  const run = analysed(before, other)
-  assert.deepEqual(run, { ...EMPTY, paperId: other, mcq: { ...EMPTY.mcq, paperId: other } })
-  // The parse event does it, so it happens with 批改 unmounted too.
-  assert.deepEqual(reduce(before, { type: 'analysis', paper_id: other }), run)
+  const run = reduce(before, parsed(Q))
+  assert.deepEqual(roundOfA(run), roundOfA(graded))
+  assert.equal(run.analysis?.paper_id, Q)
+  assert.deepEqual(run.mcq, { ...EMPTY.mcq, paperId: Q })
+  assert.equal(run.target, null)
+
+  const next = reduce(begin(run, 1), sheet(Q))
+  assert.deepEqual(roundOfA(next), {
+    queue: [`${Q}:Q1`],
+    results: [],
+    scores: {},
+    topicPicks: {},
+    errorPicks: {},
+    paperId: Q,
+  })
+  assert.equal(next.analysis, run.analysis)
 })
 
 test('从某次作答进来，解析的是同一份卷才写回去', () => {
-  const target = { paperId: P, sittingId: 's1', rest: ['Q2'] }
-  assert.deepEqual(analysed({ ...EMPTY, target }, P).target, target)
-  assert.equal(analysed({ ...EMPTY, target }, '9702_s23_qp_22').target, null)
+  assert.deepEqual(reduce({ ...EMPTY, target }, parsed(P)).target, target)
+  assert.equal(reduce({ ...EMPTY, target }, parsed(Q)).target, null)
+  assert.equal(targetFor({ ...EMPTY, target }, P), target)
+  assert.equal(targetFor({ ...EMPTY, target }, Q), null)
+})
+
+test('记录成功后只放掉这份卷的 target', () => {
+  assert.equal(recorded({ ...EMPTY, target }, P).target, null)
+  assert.equal(recorded({ ...EMPTY, target }, Q).target, target)
+})
+
+test('没开始成的一轮把上一轮还回来，期间的事不丢', () => {
+  const run = reduce(begin(graded, 3), parsed(Q))
+  const back = abort(run)
+  assert.deepEqual(roundOfA(back), roundOfA(graded))
+  assert.equal(back.grading, false)
+  assert.equal(back.progress, null)
+  assert.equal(back.analysis?.paper_id, Q)
+  assert.equal(back.mcq.paperId, Q)
+  assert.equal(back.previous, null)
+})
+
+test('期间结束的任务不会让 grading 回到 true', () => {
+  const busy: Run = { ...graded, grading: true }
+  const over = reduce(begin(busy, 3), { type: 'finished', job: '批改' })
+  assert.equal(abort(over).grading, false)
+})
+
+test('开始后、sheet 之前就失败，上一轮回来；之后失败不回退', () => {
+  const failed: JobEvent = { type: 'error', job: '批改', message: 'x' }
+  const early = reduce(begin(graded, 3, 'mistakes'), failed)
+  assert.deepEqual(roundOfA(early), roundOfA(graded))
+  assert.equal(early.kind, 'paper')
+  assert.equal(early.grading, false)
+
+  const late = reduce(reduce(begin(graded, 1), sheet(Q)), failed)
+  assert.deepEqual(late.queue, [`${Q}:Q1`])
+  assert.equal(late.grading, false)
 })

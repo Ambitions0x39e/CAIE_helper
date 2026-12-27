@@ -1,6 +1,7 @@
 import { api } from '../../lib/bridge'
 import { GRADE_JOB, MCQ_JOB, onJobEvent } from '../../lib/jobs'
 import { notify } from '../../ui/Toast'
+import * as transition from './state'
 import { EMPTY, type McqRun, type Run, failedKeys, reduce } from './state'
 
 export type { Run }
@@ -28,46 +29,34 @@ export function subscribe(listener: () => void): () => void {
 
 export const getSnapshot = (): Run => state
 
-/** What `begin` replaced, for a run that could not start. */
-let before = EMPTY
-
-/** A run has been asked for: clear the last one before its events land. */
 export function begin(total: number, kind: Run['kind'] = 'paper') {
-  before = state
-  const { paperId, target, mcq } = state
-  patch({
-    ...EMPTY,
-    paperId,
-    target,
-    mcq,
-    kind,
-    grading: true,
-    progress: { done: 0, total },
-  })
+  patch(transition.begin(state, total, kind))
 }
 
-/** The run could not start, so the last one is still the one to confirm. */
 export function abort() {
-  patch(before)
+  patch(transition.abort(state))
 }
+
+export function recorded(paperId: string) {
+  patch(transition.recorded(state, paperId))
+}
+
+/** What a rejected bridge call says. */
+export const why = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
 /** Grade the questions the finished run has no result for. */
 export async function retry(): Promise<void> {
   const keys = failedKeys(state)
-  const { progress } = state
   // Set ahead of the call: the job's `finished` can arrive before it returns.
   patch({ grading: true, progress: { done: 0, total: keys.length } })
-  const r = await (await api()).retry_grading(keys)
-  if (!r.success) {
+  try {
+    const r = await (await api()).retry_grading(keys)
+    if (r.success) return
     notify('bad', r.error ?? '无法开始批改')
-    patch({ grading: false, progress })
+  } catch (err) {
+    notify('bad', `无法开始批改：${why(err)}`)
   }
-}
-
-/** A score went into the target's sitting. Recording another answer paper
- * there would overwrite it. */
-export function recorded() {
-  if (state.target) patch({ target: { ...state.target, sittingId: null } })
+  patch({ grading: false, progress: null })
 }
 
 onJobEvent((e) => {

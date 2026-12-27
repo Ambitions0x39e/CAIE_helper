@@ -55,10 +55,8 @@ function parsedSummary(a: Analysis): string {
 
 export function SetupStep({
   analysis,
-  onAnalysed,
 }: {
   analysis: Analysis | null
-  onAnalysed: (a: Analysis) => void
 }) {
   const [papers, setPapers] = useState<PaperRecord[]>([])
   const [source, setSource] = useState<Source>('downloaded')
@@ -104,15 +102,13 @@ export function SetupStep({
         else if (e.type === 'scan') {
           if (!e.ok) notify('bad', `答卷分析失败：${e.error}`)
         } else if (e.type === 'analysis') {
-          const parsed = e as unknown as Analysis
-          notify('ok', parsedSummary(parsed))
-          onAnalysed(parsed)
+          notify('ok', parsedSummary(e as unknown as Analysis))
         } else if (e.type === 'error' && e.job === PARSE_JOB) {
           setProgress((p) => ({ ...p, failed: true }))
           notify('bad', `解析失败：${e.message}`)
         } else if (e.type === 'finished' && e.job === PARSE_JOB) setBusy(false)
       }),
-    [onAnalysed],
+    [],
   )
 
   /** Subject first, then the papers under it: a subject with forty papers
