@@ -144,6 +144,19 @@ describe('topicCommands', () => {
   })
 })
 
+test('每条命令的 view 都是目标 tab 的分段', () => {
+  const views: Record<string, string[]> = {
+    download: ['request', 'by_id', 'gt', 'preview'],
+    manage: ['papers', 'sittings'],
+    practice: ['topics', 'mistakes', 'exports'],
+    settings: ['mail', 'grader', 'syllabus', 'download', 'cache', 'about', 'theme', 'palette'],
+  }
+  for (const c of COMMANDS) {
+    const { tab, view } = c.intent
+    if (view !== undefined) assert.ok(views[tab!]?.includes(view), `${c.id} → ${tab}/${view}`)
+  }
+})
+
 describe('F1.4 —— 面板只能导航', () => {
   test('注册表里没有一条命令带得动函数', () => {
     for (const c of COMMANDS) {

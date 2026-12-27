@@ -89,9 +89,11 @@ export function SetupStep({
         const usable = list.filter((p) => p.ms_path)
         setPapers(usable)
         if (wanted === '') return
-        if (usable.some((p) => p.paper_id === wanted)) {
-          setSyllabus(syllabusIdOf(wanted))
-          setPaperId(wanted)
+        // A sitting spells the id in lowercase; the library row may not.
+        const row = usable.find((p) => p.paper_id.toLowerCase() === wanted.toLowerCase())
+        if (row) {
+          setSyllabus(syllabusIdOf(row.paper_id))
+          setPaperId(row.paper_id)
         } else setSource('upload')
       })
     api()

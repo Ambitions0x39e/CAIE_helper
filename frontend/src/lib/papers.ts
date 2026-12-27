@@ -93,7 +93,7 @@ export function comparePaperIds(a: string, b: string): number {
 
 export type PaperOrder = 'year' | 'component' | 'season'
 
-/** The 整理 view's three orders. Each leads with its own key and falls back to
+/** The 卷子 view's three orders. Each leads with its own key and falls back to
  * chronological order, so papers that tie on it still read oldest first. */
 export const PAPER_ORDERS: Record<PaperOrder, (a: string, b: string) => number> = {
   year: comparePaperIds,

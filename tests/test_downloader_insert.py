@@ -283,4 +283,5 @@ def test_plain_download_never_fetches_an_insert(
 
 def test_insert_id_derivation() -> None:
     assert DownloadRequest(paper_id=_QP).insert_id == _IN
+    assert DownloadRequest(paper_id=" 9701_S25_QP_31 ").paper_id == _QP
     assert DownloadRequest(paper_id="9701_s25_gt").insert_id == ""

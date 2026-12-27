@@ -57,8 +57,21 @@ export function bySyllabus(all: readonly Sitting[]): [string, Sitting[]][] {
   return [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]))
 }
 
+/** Every sitting of one paper, in the order given. Without regard to case: a
+ * row in the library can spell its id in capitals. */
+export function sittingsOf(all: readonly Sitting[], paperId: string): Sitting[] {
+  const id = paperId.toLowerCase()
+  return all.filter((s) => s.source.toLowerCase() === id)
+}
+
 export function latestOf(all: readonly Sitting[], paperId: string): Sitting | null {
-  return whole(all.filter((s) => s.source === paperId)).at(-1) ?? null
+  return whole(sittingsOf(all, paperId)).at(-1) ?? null
+}
+
+/** The syllabuses a sitting belongs under: the four-digit codes standing alone
+ * in its title. A batch of mistakes can name two. */
+export function subjectsOf(s: Sitting): string[] {
+  return [...new Set(s.title.match(/(?<![\dA-Za-z])\d{4}(?![\dA-Za-z])/g))]
 }
 
 /** Full marks of the last paper sat from the same syllabus and component. */

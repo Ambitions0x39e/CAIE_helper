@@ -55,9 +55,10 @@ export const COMMANDS: readonly Command[] = [
   { id: 'dl.gt', group: '下载', label: '分数线', keys: ['gt', 'threshold'], intent: { tab: 'download', view: 'gt' } },
   { id: 'dl.preview', group: '下载', label: '仅预览', keys: ['preview', 'yl'], intent: { tab: 'download', view: 'preview' } },
 
-  { id: 'mg.organize', group: '管理', label: '整理', keys: ['organize', 'files'], intent: { tab: 'manage', view: 'organize' } },
-  { id: 'mg.icons', group: '管理', label: '图标视图', keys: ['icons', 'grid', 'tb'], intent: { tab: 'manage', view: 'organize', sub: 'icons' } },
-  { id: 'mg.detail', group: '管理', label: '详细信息', keys: ['detail', 'list', 'lb'], intent: { tab: 'manage', view: 'organize', sub: 'detail' } },
+  { id: 'mg.papers', group: '管理', label: '卷子', keys: ['papers', 'files', 'jz'], intent: { tab: 'manage', view: 'papers' } },
+  { id: 'mg.sittings', group: '管理', label: '作答记录', keys: ['sittings', 'history', 'zdjl'], intent: { tab: 'manage', view: 'sittings' } },
+  { id: 'mg.icons', group: '管理', label: '图标视图', keys: ['icons', 'grid', 'tb'], intent: { tab: 'manage', view: 'papers', sub: 'icons' } },
+  { id: 'mg.detail', group: '管理', label: '详细信息', keys: ['detail', 'list', 'lb'], intent: { tab: 'manage', view: 'papers', sub: 'detail' } },
 
   { id: 'pr.topics', group: '练习', label: '专项练习', keys: ['topics', 'zx'], intent: { tab: 'practice', view: 'topics' } },
   { id: 'pr.mistakes', group: '练习', label: '错题本', keys: ['mistakes', 'wrong', 'ct'], intent: { tab: 'practice', view: 'mistakes' } },

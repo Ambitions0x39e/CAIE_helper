@@ -33,6 +33,7 @@ import { TextInput } from '../ui/TextInput'
 import { notify } from '../ui/Toast'
 import { Block } from './Block'
 import { openSitting } from './host'
+import { PastSittings } from './PastSittings'
 import { group, keyOf, topicOf } from './questions'
 
 /** Boxes in the page header: plain text until pointed at. */
@@ -399,22 +400,7 @@ function Loaded({
             )}
             {others.length > 0 && (
               <Block title="其他作答" count={others.length}>
-                <div>
-                  {others.map((s) => (
-                    <button
-                      key={s.sitting_id}
-                      onClick={() => openSitting(s.sitting_id)}
-                      className={`${ROW} flex w-[calc(100%+var(--spacing)*4)] items-baseline gap-3 tabular-nums`}
-                    >
-                      <span className="text-caption text-muted">{localDay(s.done_at)}</span>
-                      <span>
-                        {s.score_raw}/{s.score_total}
-                      </span>
-                      {s.partial && <span className="text-caption text-muted">部分</span>}
-                      <span className="ml-auto">{s.percentage.toFixed(1)}%</span>
-                    </button>
-                  ))}
-                </div>
+                <PastSittings list={others} onOpen={(to) => openSitting(to)} />
               </Block>
             )}
           </div>

@@ -43,7 +43,7 @@ export function Dialog({
       // backdrop from one that landed on the card. The press and not the click:
       // text selected in a field with the button let go outside the card is a
       // click on the dialog, and would throw away what was typed.
-      onMouseDown={(e) => e.target === ref.current && onClose()}
+      onMouseDown={(e) => e.button === 0 && e.target === ref.current && onClose()}
       // `m-auto` is what centres it. The UA sheet centres a modal dialog with
       // `inset: 0; margin: auto`, and Tailwind's preflight zeroes the margin on
       // every element — without this it sits in the top-left corner.

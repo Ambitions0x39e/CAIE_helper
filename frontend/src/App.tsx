@@ -61,7 +61,10 @@ export default function App() {
       return
     }
     if (next.form === 'score') {
-      openScoreForm()
+      // The palette hands over whatever digits were typed; only a whole paper
+      // id goes into the form.
+      const typed = next.param ?? ''
+      openScoreForm(/^\d{4}_[msw]\d{2}_qp_\d{1,2}$/.test(typed) ? typed : '')
       return
     }
     if (next.tab !== undefined) go(next.tab)
@@ -158,7 +161,7 @@ export default function App() {
             ) : tab === 'download' ? (
               <DownloadTab intent={intent} onConsumed={consumed} />
             ) : tab === 'manage' ? (
-              <ManageTab intent={intent} onConsumed={consumed} />
+              <ManageTab intent={intent} onConsumed={consumed} navigate={run} />
             ) : tab === 'practice' ? (
               <PracticeTab intent={intent} onConsumed={consumed} navigate={run} />
             ) : tab === 'mark' ? (

@@ -179,6 +179,7 @@ def install(window: webview.Window) -> None:
                 ("批改", page("tab.mark"), "5", _CMD),
                 None,
                 ("记分", page("act.score"), "", 0),
+                ("作答记录", page("mg.sittings"), "", 0),
             ]),
             window_menu,
             help_menu,

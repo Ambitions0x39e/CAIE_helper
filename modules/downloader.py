@@ -47,7 +47,8 @@ class DownloadRequest(BaseModel):
     @field_validator("paper_id")
     @classmethod
     def paper_id_format(cls, v: str) -> str:
-        v = v.strip()
+        # Lowercase, as a sitting's source is: the two are matched as text.
+        v = v.strip().lower()
         # Standard: <subject>_<session>_<component>_<variant>, e.g. 9231_s25_qp_11
         standard = re.fullmatch(r"[a-zA-Z0-9]+_[a-zA-Z0-9]+_[a-zA-Z]+_[a-zA-Z0-9]+", v)
         # GT format: <subject>_<session>_gt  e.g. 9231_s25_gt

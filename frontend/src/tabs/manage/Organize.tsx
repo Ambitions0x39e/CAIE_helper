@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { BookOpen, ChevronDown, FileText, Send, Trash2 } from 'lucide-react'
+import { BookOpen, ChevronDown, FileText, Hash, Pencil, Send, Trash2 } from 'lucide-react'
 import { motion } from 'motion/react'
 import { api } from '../../lib/bridge'
 import type { Intent } from '../../lib/commands'
 import { useKept } from '../../lib/kept'
 import { PAPER_ORDERS, type PaperOrder, groupBySyllabus, subjectGlyph } from '../../lib/papers'
 import { ringOffsets } from '../../lib/ring'
-import { latestOf, localDay } from '../../lib/sittings'
+import { latestOf, localDay, sittingsOf } from '../../lib/sittings'
 import type { PaperRecord, Sitting, SyllabusConfig } from '../../lib/types'
 import { reloadSittings, useSittings } from '../../lib/useSittings'
+import { openScoreForm, openSitting } from '../../sitting/host'
+import { PastSittings } from '../../sitting/PastSittings'
 import { BackButton } from '../../ui/BackButton'
 import { Button } from '../../ui/Button'
 import { PaperGlyph } from '../../ui/Glyph'
@@ -17,8 +19,8 @@ import { SETTLE_FAST } from '../../ui/motion'
 import { Overlay } from '../../ui/Overlay'
 import { openPreview } from '../../ui/PdfPreview'
 import { SegmentedStrip } from '../../ui/SegmentedStrip'
-import { TextInput } from '../../ui/TextInput'
 import { notify } from '../../ui/Toast'
+import { patch } from '../mark/run'
 import { QuestionView } from './QuestionView'
 
 const LAYOUTS = [
@@ -54,14 +56,18 @@ export function Organize({
   syllabuses,
   reload,
   intent,
+  navigate,
 }: {
-  papers: PaperRecord[]
+  /** Null until read. */
+  papers: PaperRecord[] | null
   syllabuses: SyllabusConfig[]
   reload: () => void
   /** The palette's last request. A `sub` naming no layout here is ignored, so
    * an intent meant for a sibling view cannot knock this one over. */
   intent?: Intent | null
+  navigate: (intent: Intent) => void
 }) {
+  const library = useMemo(() => papers ?? [], [papers])
   const [layout, setLayout] = useKept<LayoutId>('manage.layout', 'icons')
   const [order, setOrder] = useKept<PaperOrder>('manage.order', 'year')
   const [hideCompleted, setHideCompleted] = useKept('manage.hideCompleted', false)
@@ -98,14 +104,16 @@ export function Organize({
   const sittings = useSittings()
   /** Each paper's latest complete sitting, null when it has none. */
   const latest = useMemo(
-    () => new Map(papers.map((p) => [p.paper_id, latestOf(sittings ?? [], p.paper_id)])),
-    [papers, sittings],
+    () => new Map(library.map((p) => [p.paper_id, latestOf(sittings ?? [], p.paper_id)])),
+    [library, sittings],
   )
 
   const shown = useMemo(
-    () => (hideCompleted ? papers.filter((p) => !latest.get(p.paper_id)) : papers),
-    [papers, latest, hideCompleted],
+    () => (hideCompleted ? library.filter((p) => !latest.get(p.paper_id)) : library),
+    [library, latest, hideCompleted],
   )
+  /** Not known yet what to list: hiding the completed takes the sittings too. */
+  const loading = papers === null || (hideCompleted && sittings === null)
 
   const bands = useMemo(() => groupBySyllabus(shown, PAPER_ORDERS[order]), [shown, order])
   /** The 详细信息 rows: the bands laid end to end, so both layouts share one order. */
@@ -120,9 +128,10 @@ export function Organize({
       return next
     })
 
-  const current = shown.find((p) => p.paper_id === selected) ?? null
-  const viewed = papers.find((p) => p.paper_id === viewing) ?? null
-  const pendingDelete = papers.find((p) => p.paper_id === deleting) ?? null
+  // Not out of `shown`: a score recorded from the panel can hide its paper.
+  const current = library.find((p) => p.paper_id === selected) ?? null
+  const viewed = library.find((p) => p.paper_id === viewing) ?? null
+  const pendingDelete = library.find((p) => p.paper_id === deleting) ?? null
 
   const call: Act = (fn, ok) => {
     void (async () => {
@@ -167,6 +176,24 @@ export function Organize({
         run: (from) => {
           if (!selected) setOrigin(from)
           setViewing(p.paper_id)
+        },
+      })
+    }
+    acts.push({
+      key: 'score',
+      label: '记分',
+      Icon: Hash,
+      run: () => openScoreForm(p.paper_id),
+    })
+    if (p.ms_path) {
+      acts.push({
+        key: 'mark',
+        label: '批改',
+        Icon: Pencil,
+        run: () => {
+          setSelected(null)
+          patch({ target: { paperId: p.paper_id, sittingId: null, rest: [] } })
+          navigate({ tab: 'mark', view: 'setup', param: p.paper_id })
         },
       })
     }
@@ -253,7 +280,7 @@ export function Organize({
           document.body,
         )}
 
-      {shown.length === 0 ? (
+      {loading ? null : shown.length === 0 ? (
         <div className="text-muted">没有匹配的记录。</div>
       ) : layout === 'icons' ? (
         <div className="space-y-5">
@@ -333,8 +360,8 @@ export function Organize({
             <PaperDetail
               paper={current}
               latest={latest.get(current.paper_id) ?? null}
+              past={sittingsOf(sittings ?? [], current.paper_id)}
               actions={actionsOf(current)}
-              onAct={call}
               onClose={() => setSelected(null)}
             />
           )
@@ -382,8 +409,9 @@ function SubjectHeading({
 /** The icon cell's square, and one action circle inside it. */
 const CELL = 96
 const CIRCLE = 34
-/** Centre to centre around the ring. Five at this spacing just fill the square. */
-const RING_SPACING = 40
+/** Centre to centre around the ring. Six at this spacing, the most an icon
+ * offers, just fill the square. */
+const RING_SPACING = 36
 
 /** One paper as an icon. Clicking the icon turns that same square into a
  * ring of its actions; clicking the square's empty ground turns it
@@ -401,7 +429,9 @@ function IconCell({
 }) {
   const [open, setOpen] = useState(false)
   const done = latest !== null
-  const ring = ringOffsets(actions.length, RING_SPACING)
+  // Seven do not fit the square, and the QP's preview switches to the MS.
+  const offered = paper.qp_path ? actions.filter((a) => a.key !== 'ms') : actions
+  const ring = ringOffsets(offered.length, RING_SPACING)
 
   return (
     <div className="w-29 shrink-0">
@@ -414,7 +444,7 @@ function IconCell({
           // Out of the middle of the square the glyph just left, one after the
           // next — the order they are read in is the order they arrive in.
           <div className="relative size-0">
-            {actions.map((a, i) => (
+            {offered.map((a, i) => (
               <motion.button
                 key={a.key}
                 title={a.label}
@@ -528,27 +558,21 @@ function DetailList({
   )
 }
 
-/** One paper, filling the content area: what is on record, what can be done
- * with it, and the score form a row has no room for. */
+/** One paper, filling the content area: what is on record and what can be done
+ * with it. */
 function PaperDetail({
   paper,
   latest,
+  past,
   actions,
-  onAct,
   onClose,
 }: {
   paper: PaperRecord
   latest: Sitting | null
+  past: Sitting[]
   actions: Action[]
-  onAct: Act
   onClose: () => void
 }) {
-  // Empty rather than filled from the last sitting, and `raw` cleared once
-  // recorded: every submit adds a sitting, so a second click must not repeat one.
-  const [raw, setRaw] = useState('')
-  const [total, setTotal] = useState('')
-  const [saving, setSaving] = useState(false)
-
   const files: [string, string][] = [
     ['QP', paper.qp_path || '—'],
     ['MS', paper.ms_path || '—'],
@@ -556,10 +580,10 @@ function PaperDetail({
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <BackButton onClick={onClose} />
         <span className="text-section font-semibold tabular-nums">{paper.paper_id}</span>
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex flex-wrap justify-end gap-2">
           {actions.map((a) => (
             <Button
               key={a.key}
@@ -586,47 +610,11 @@ function PaperDetail({
         </span>
       </div>
 
-      <div className="flex flex-wrap items-end gap-2 border-t border-hairline pt-5">
-        <label className="text-caption text-muted">
-          得分
-          <TextInput
-            value={raw}
-            onChange={setRaw}
-            inputMode="decimal"
-            className="ml-2 w-20"
-          />
-        </label>
-        <label className="text-caption text-muted">
-          满分
-          <TextInput
-            value={total}
-            onChange={setTotal}
-            inputMode="decimal"
-            className="ml-2 w-20"
-          />
-        </label>
-        <Button
-          tone="accent"
-          disabled={!raw || !total || saving}
-          onClick={() => {
-            setSaving(true)
-            onAct(async (a) => {
-              try {
-                const today = localDay(new Date().toISOString())
-                const r = await a.record_score(
-                  paper.paper_id, Number(raw), Number(total), today,
-                )
-                if (r.success) setRaw('')
-                return r
-              } finally {
-                setSaving(false)
-              }
-            }, '分数已记录')
-          }}
-        >
-          提交分数
-        </Button>
-      </div>
+      {past.length > 0 && (
+        <div className="border-t border-hairline pt-3">
+          <PastSittings list={past} onOpen={openSitting} />
+        </div>
+      )}
 
       <div className="space-y-1.5 border-t border-hairline pt-5">
         {files.map(([label, value]) => (

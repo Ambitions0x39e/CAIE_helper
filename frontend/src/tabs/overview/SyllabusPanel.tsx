@@ -7,7 +7,7 @@ import { openSitting } from '../../sitting/host'
 import { BackButton } from '../../ui/BackButton'
 import { Donut } from '../../ui/Donut'
 import { SegmentedStrip } from '../../ui/SegmentedStrip'
-import { ProgressLine, TrendChart } from '../manage/TrendChart'
+import { ProgressLine, TrendChart } from './TrendChart'
 
 /** A paper's marks over time need at least two points to be a line. */
 const MIN_FOR_TREND = 2
