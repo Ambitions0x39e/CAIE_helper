@@ -25,9 +25,9 @@ export function PracticeTab({
 }) {
   const [section, setSection] = useState<SectionId>('topics')
   const [dir, setDir] = useState(1)
-  /** The palette's request, held for 错题本, which reads the grouping and the
-   * topic out of it. Held as the object so asking twice for the same thing is
-   * two distinct requests. */
+  /** The last request, held for the section it is for: 错题本 reads the grouping
+   * and the topic out of it, 专项练习 what to fill in. Held as the object so
+   * asking twice for the same thing is two distinct requests. */
   const [sub, setSub] = useState<Intent | null>(null)
 
   const index = SECTIONS.findIndex((s) => s.id === section)
@@ -48,10 +48,18 @@ export function PracticeTab({
 
   return (
     <div className="space-y-4">
-      <SegmentedStrip items={SECTIONS} value={section} onChange={go} />
+      <SegmentedStrip
+        items={SECTIONS}
+        value={section}
+        onChange={(id) => {
+          // 专项练习 mounts afresh and would be filled in a second time.
+          setSub((s) => (s?.practice ? null : s))
+          go(id)
+        }}
+      />
       <PushTrack step={index} dir={dir}>
         {section === 'topics' ? (
-          <Topics />
+          <Topics intent={sub} />
         ) : section === 'mistakes' ? (
           <Mistakes intent={sub} />
         ) : (

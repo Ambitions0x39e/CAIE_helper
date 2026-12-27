@@ -9,6 +9,7 @@ import {
   PAPER_ORDERS,
   comparePaperIds,
   groupBySyllabus,
+  mainQuestion,
   paperDigit,
   paperIdIn,
   subjectGlyph,
@@ -140,6 +141,16 @@ describe('groupBySyllabus', () => {
       ],
     )
   })
+})
+
+test('小问归到大题', () => {
+  for (const [id, want] of [
+    ['Q3a', 'Q3'],
+    ['Q3(b)(ii)', 'Q3'],
+    ['Q12', 'Q12'],
+  ]) {
+    assert.equal(mainQuestion(id), want)
+  }
 })
 
 test('只认完整的卷号', () => {

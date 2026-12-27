@@ -198,10 +198,13 @@ function ZoomPane({
  * than read from the library, and the folder goes when the panel does. */
 export function QuestionView({
   paperId,
+  initial,
   preview,
   onClose,
 }: {
   paperId: string
+  /** The main question it opens on; the paper's first without one. */
+  initial?: string
   preview?: DownloadSource
   onClose: () => void
 }) {
@@ -237,7 +240,10 @@ export function QuestionView({
       }
       setQuestions(r.questions)
       setHasMs(r.has_ms)
-      setCurrent(r.questions[0])
+      const found = initial === undefined || r.questions.includes(initial)
+      // Said, or the first question would pass for the one asked for.
+      if (!found) notify('bad', `找不到 ${initial}`)
+      setCurrent((found && initial) || r.questions[0])
     })()
     return () => {
       live = false

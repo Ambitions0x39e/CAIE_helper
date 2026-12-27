@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../lib/bridge'
+import type { Intent } from '../../lib/commands'
 import { paperDigit } from '../../lib/papers'
 import { localDay, pct, tally } from '../../lib/sittings'
-import type { Sitting, Trend } from '../../lib/types'
+import type { Sitting, Trend, WeakTopic } from '../../lib/types'
 import { openSitting } from '../../sitting/host'
 import { BackButton } from '../../ui/BackButton'
+import { Button } from '../../ui/Button'
 import { Donut } from '../../ui/Donut'
 import { SegmentedStrip } from '../../ui/SegmentedStrip'
+import { notify } from '../../ui/Toast'
+import { why } from '../mark/run'
 import { ProgressLine, TrendChart } from './TrendChart'
 
 /** A paper's marks over time need at least two points to be a line. */
@@ -29,6 +33,67 @@ function noteTopics(note: string): { topic: string; reasons: string[] }[] {
     else topics.push({ topic: m[2].trim(), reasons: [] })
   }
   return topics
+}
+
+/** The topics one component loses the most on. Nothing at all while there are
+ * none. */
+function WeakTopics({
+  syllabusId,
+  component,
+  records,
+  navigate,
+}: {
+  syllabusId: string
+  component: string
+  /** Read again with these: a question can be corrected in the panel over this
+   * one. */
+  records: Sitting[]
+  navigate: (intent: Intent) => void
+}) {
+  const [topics, setTopics] = useState<WeakTopic[]>([])
+
+  useEffect(() => {
+    let live = true
+    api()
+      .then((a) => a.weak_topics(syllabusId, component))
+      .then((list) => live && setTopics(list))
+      .catch((err) => live && notify('bad', `读不了弱项：${why(err)}`))
+    return () => {
+      live = false
+    }
+  }, [syllabusId, component, records])
+
+  if (topics.length === 0) return null
+
+  return (
+    <div className="shrink-0 space-y-2 border-t border-hairline pt-4">
+      <div className="text-section font-semibold">弱项</div>
+      <div>
+        {topics.map((t) => (
+          <div key={t.topic_id} className="flex items-center gap-3 py-1">
+            <div className="flex min-w-0 flex-1 items-baseline gap-2">
+              <span className="truncate">{t.topic_name ?? t.topic_id}</span>
+              <span className="shrink-0 text-caption text-muted tabular-nums">
+                丢 {pct(t.loss_rate * 100)}
+              </span>
+            </div>
+            <Button
+              className="shrink-0"
+              onClick={() =>
+                navigate({
+                  tab: 'practice',
+                  view: 'topics',
+                  practice: { subject: syllabusId, component, topics: [t.topic_id] },
+                })
+              }
+            >
+              练这个
+            </Button>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
 }
 
 /** The tutor's note on one component. Takes the height the chart leaves and
@@ -91,17 +156,19 @@ function useTrend(attempts: Sitting[]): Trend | null {
   return got?.key === key ? got.trend : null
 }
 
-/** One syllabus: its trend, the tutor's note and every mark. */
+/** One syllabus: its trend, the weak topics, the tutor's note and every mark. */
 export function SyllabusDetail({
   syllabusId,
   name,
   records,
+  navigate,
   onClose,
 }: {
   syllabusId: string
   name: string
   /** `whole()` sittings of this syllabus, oldest first. */
   records: Sitting[]
+  navigate: (intent: Intent) => void
   onClose: () => void
 }) {
   const [picked, setPaper] = useState(ALL)
@@ -117,7 +184,8 @@ export function SyllabusDetail({
    * paper's last sitting, from the panel over this one, takes its segment. */
   const paper = digits.includes(picked) ? picked : ALL
 
-  /** The component the note is about: the one picked, or the only one. */
+  /** The component the note and the weak topics are about: the one picked, or
+   * the only one. */
   const component = paper !== ALL ? paper : digits.length === 1 ? digits[0] : null
 
   const attempts = useMemo(
@@ -158,8 +226,8 @@ export function SyllabusDetail({
         </div>
       )}
 
-      {/* Two to one, the chart and the note on the wide side. With neither to
-          show that side is empty and steps aside for the marks. */}
+      {/* Two to one, the marks on the narrow side. With nothing to show the wide
+          side is empty and steps aside for them. */}
       <div className="flex min-h-0 flex-1 gap-8">
         <div className="flex min-h-0 min-w-0 flex-[2_1_0%] flex-col gap-5 empty:hidden">
           {/* No heading: the strip above already names what is being plotted. */}
@@ -169,10 +237,19 @@ export function SyllabusDetail({
               {component && trend && <ProgressLine trend={trend} />}
             </div>
           )}
+          {/* Both keyed so switching Paper starts from nothing rather than
+              showing the last one's until the new one's arrives. */}
           {component && (
-            // Keyed so switching Paper starts from no note rather than
-            // showing the last one until the new one arrives.
-            <TutorNote key={component} syllabusId={syllabusId} component={component} />
+            <WeakTopics
+              key={`weak-${component}`}
+              syllabusId={syllabusId}
+              component={component}
+              records={records}
+              navigate={navigate}
+            />
+          )}
+          {component && (
+            <TutorNote key={`note-${component}`} syllabusId={syllabusId} component={component} />
           )}
         </div>
 

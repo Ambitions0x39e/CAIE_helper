@@ -116,6 +116,7 @@ from modules.marking.workflow import (
     topics_for_paper,
 )
 from modules.practice import PracticeRequest, build_practice, component_topics
+from modules.profile import weak_topics
 from modules.question_view import list_questions, question_images
 from modules.sittings import (
     Book,
@@ -1583,6 +1584,18 @@ class Api:
     def tutor_notes(self, subject_id: str, component: str) -> str | None:
         """The tutor's note on one syllabus's Paper *component*, if written."""
         return read_notes(subject_id, component)
+
+    def weak_topics(self, subject_id: str, component: str) -> list[Payload]:
+        """The topics to practise first on one syllabus's Paper *component*;
+        empty while none of its questions is on record."""
+        return [
+            {
+                "topic_id": t.topic_id,
+                "topic_name": t.topic_name,
+                "loss_rate": t.loss_rate,
+            }
+            for t in weak_topics(self._attempts.load_all(), subject_id, component)
+        ]
 
     # -- settings ------------------------------------------------------------
 

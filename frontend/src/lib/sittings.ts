@@ -4,8 +4,8 @@
  * `done_at` is compared as a moment, never as text: the dates on record carry
  * different UTC offsets.
  */
-import { paperDigit, syllabusIdOf } from './papers.ts'
-import type { Sitting } from './types'
+import { mainQuestion, paperDigit, syllabusIdOf } from './papers.ts'
+import type { ExportRecord, Sitting } from './types'
 
 /** How a set of sittings splits, one unit per sitting, not per mark. */
 export interface Tally {
@@ -84,6 +84,21 @@ export function lastTotal(all: readonly Sitting[], paperId: string): number | nu
 /** The latest sitting of an export; null while it has not been handed back. */
 export function gradedAs(all: readonly Sitting[], exportId: string): Sitting | null {
   return all.filter((s) => s.source === exportId).sort(byDone).at(-1) ?? null
+}
+
+/** How many of a paper's main questions were in an export that has been handed
+ * back, each counted once. */
+export function practisedIn(
+  all: readonly Sitting[],
+  exports: readonly ExportRecord[],
+  paperId: string,
+): number {
+  const id = paperId.toLowerCase()
+  const done = exports
+    .filter((r) => gradedAs(all, r.export_id))
+    .flatMap((r) => r.questions)
+    .filter((q) => q.paper_id.toLowerCase() === id)
+  return new Set(done.map((q) => mainQuestion(q.question_id))).size
 }
 
 export const pct = (value: number) => `${value.toFixed(1)}%`

@@ -215,6 +215,12 @@ export function OverviewTab({ navigate }: { navigate: (intent: Intent) => void }
             syllabusId={detail[0]}
             name={names.get(detail[0]) ?? detail[0]}
             records={detail[1]}
+            navigate={(intent) => {
+              // The panel covers the content area, and this page outlives the
+              // switch by the time it takes to slide away.
+              setOpen(null)
+              navigate(intent)
+            }}
             onClose={() => setOpen(null)}
           />
         )}

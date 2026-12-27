@@ -28,6 +28,7 @@ from pydantic import ValidationError
 from app_web import main as host
 from app_web.api import Api, _Analysis, _invalid, _notes_lock, _Run
 from core.models import (
+    AttemptRecord,
     ExportedPaper,
     ExportedQuestion,
     ExportManifest,
@@ -1043,6 +1044,50 @@ def test_every_question_becomes_an_attempt_with_the_picked_error_type(
         ("2", "concept", "concept"),
         ("3", None, None),
     ]
+
+
+def _attempt(
+    question: str, topic: str | None, score: float, paper: str = _PAPER,
+) -> AttemptRecord:
+    return AttemptRecord(
+        paper_id=paper, question_id=question, topic_id=topic,
+        topic_name=f"topic {topic}" if topic else None,
+        score=score, max_score=4,
+        timestamp=datetime.datetime(2026, 9, 1, tzinfo=datetime.UTC),
+    )
+
+
+def test_weak_topics_are_the_three_worst(api: Api) -> None:
+    """Worst first; losses filed under no topic are not one to practise."""
+    api._attempts.save_all([
+        _attempt("Q1", "1", 3),
+        _attempt("Q2", "2", 0),
+        _attempt("Q3", "3", 2),
+        _attempt("Q4", "4", 1),
+        _attempt("Q5", None, 0),
+        _attempt("Q6", "6", 0, paper="9701_s25_qp_42"),
+    ])
+
+    assert api.weak_topics("9701", "2") == [
+        {"topic_id": "2", "topic_name": "topic 2", "loss_rate": 1.0},
+        {"topic_id": "4", "topic_name": "topic 4", "loss_rate": 0.75},
+        {"topic_id": "3", "topic_name": "topic 3", "loss_rate": 0.5},
+    ]
+
+
+def test_a_topic_with_nothing_lost_is_not_weak(api: Api) -> None:
+    api._attempts.save_all([_attempt("Q1", "1", 4), _attempt("Q2", "2", 3)])
+
+    assert [t["topic_id"] for t in api.weak_topics("9701", "2")] == ["2"]
+
+
+def test_a_component_with_no_attempts_has_none(api: Api) -> None:
+    assert api.weak_topics("9701", "2") == []
+
+    api._attempts.save_all([_attempt("Q1", "1", 0)])
+
+    assert api.weak_topics("9701", "4") == []
+    assert api.weak_topics("", "?") == []
 
 
 def test_retagging_a_mistake_retags_its_attempts(api: Api) -> None:

@@ -7,8 +7,8 @@ import type { Intent } from '../../lib/commands'
 import { useKept } from '../../lib/kept'
 import { PAPER_ORDERS, type PaperOrder, groupBySyllabus, subjectGlyph } from '../../lib/papers'
 import { ringOffsets } from '../../lib/ring'
-import { latestOf, localDay, pct, sittingsOf } from '../../lib/sittings'
-import type { PaperRecord, Sitting, SyllabusConfig } from '../../lib/types'
+import { latestOf, localDay, pct, practisedIn, sittingsOf } from '../../lib/sittings'
+import type { ExportRecord, PaperRecord, Sitting, SyllabusConfig } from '../../lib/types'
 import { useSittings, useSittingsFailed } from '../../lib/useSittings'
 import { openScoreForm, openSitting } from '../../sitting/host'
 import { PastSittings } from '../../sitting/PastSittings'
@@ -20,7 +20,7 @@ import { Overlay } from '../../ui/Overlay'
 import { openPreview } from '../../ui/PdfPreview'
 import { SegmentedStrip } from '../../ui/SegmentedStrip'
 import { notify } from '../../ui/Toast'
-import { patch } from '../mark/run'
+import { patch, why } from '../mark/run'
 import { QuestionView } from './QuestionView'
 
 const LAYOUTS = [
@@ -362,7 +362,7 @@ export function Organize({
           current && (
             <PaperDetail
               paper={current}
-              past={sittingsOf(sittings ?? [], current.paper_id)}
+              sittings={sittings}
               actions={actionsOf(current)}
               onClose={() => setSelected(null)}
             />
@@ -565,15 +565,32 @@ function DetailList({
  * with it. */
 function PaperDetail({
   paper,
-  past,
+  sittings,
   actions,
   onClose,
 }: {
   paper: PaperRecord
-  past: Sitting[]
+  /** Every one on record, null until read. */
+  sittings: Sitting[] | null
   actions: Action[]
   onClose: () => void
 }) {
+  /** Null until read. */
+  const [exports, setExports] = useState<ExportRecord[] | null>(null)
+
+  useEffect(() => {
+    let live = true
+    api()
+      .then((a) => a.exports())
+      .then((list) => live && setExports(list))
+      .catch((err) => live && notify('bad', `读不了导出记录：${why(err)}`))
+    return () => {
+      live = false
+    }
+  }, [])
+
+  const past = sittingsOf(sittings ?? [], paper.paper_id)
+  const practised = sittings && exports ? practisedIn(sittings, exports, paper.paper_id) : 0
   const files: [string, string][] = [
     ['QP', paper.qp_path || '—'],
     ['MS', paper.ms_path || '—'],
@@ -599,6 +616,7 @@ function PaperDetail({
 
       <div className="text-caption text-muted">
         GoodNotes {paper.sent_to_gn ? '已发送' : '未发送'}
+        {practised > 0 && ` · 练过 ${practised} 题`}
       </div>
 
       {past.length > 0 && (

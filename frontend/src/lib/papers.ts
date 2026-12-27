@@ -50,6 +50,12 @@ export function paperIdIn(typed: string): string {
   return /^\d{4}_[msw]\d{2}_qp_\d{1,2}$/.test(id) ? id : ''
 }
 
+/** `Q3a` → `Q3`; the id itself when it has no number to split on. The same rule
+ * as `modules.question_pdf.main_question_id`. */
+export function mainQuestion(id: string): string {
+  return /^Q?\d+/.exec(id.trim())?.[0] ?? id.trim()
+}
+
 /** `9702_s24_qp_11` → `9702`. */
 export function syllabusIdOf(paperId: string): string {
   return paperId.slice(0, 4)

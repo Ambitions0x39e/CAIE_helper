@@ -10,13 +10,14 @@ import {
   lastTotal,
   latestOf,
   localDay,
+  practisedIn,
   sittingsOf,
   stats,
   subjectsOf,
   tally,
   whole,
 } from './sittings.ts'
-import type { Sitting } from './types.ts'
+import type { ExportRecord, Sitting } from './types.ts'
 
 let n = 0
 const sat = (source: string, raw: number, total: number, done_at: string,
@@ -121,6 +122,40 @@ test('导出是否交回看有没有作答', () => {
     { kind: 'practice', partial: true, missing: ['9702_s25_qp_21:Q1'] })
   assert.equal(gradedAs([second, first], 'exp1'), second)
   assert.equal(gradedAs([first], 'exp2'), null)
+})
+
+describe('practisedIn', () => {
+  const id = '9702_s25_qp_21'
+  const at = '2026-10-01T10:00:00+08:00'
+  const exported = (export_id: string, ...questions: [string, string][]): ExportRecord => ({
+    export_id,
+    kind: 'practice',
+    title: export_id,
+    created_at: at,
+    questions: questions.map(([paper_id, question_id]) => ({ paper_id, question_id })),
+    question_count: questions.length,
+  })
+  const back = (exportId: string, extra: Partial<Sitting> = {}) =>
+    sat(exportId, 5, 20, at, { kind: 'practice', ...extra })
+
+  test('练过几题只数交回过的，不重复数', () => {
+    const exports = [exported('exp1', [id, 'Q3']), exported('exp2', [id, 'Q3'], [id, 'Q5'])]
+    assert.equal(practisedIn([], exports, id), 0)
+    assert.equal(practisedIn([back('exp1')], exports, id), 1)
+    assert.equal(practisedIn([back('exp1'), back('exp2')], exports, id), 2)
+  })
+
+  test('只数这份卷的，小问归到大题，卷号不分大小写', () => {
+    const exports = [
+      exported('exp1', [id, 'Q3a'], [id, 'Q3b'], ['9702_s25_qp_22', 'Q4']),
+    ]
+    assert.equal(practisedIn([back('exp1')], exports, id.toUpperCase()), 1)
+  })
+
+  test('批了一部分也是交回过', () => {
+    const half = back('exp1', { partial: true, missing: [`${id}:Q5`] })
+    assert.equal(practisedIn([half], [exported('exp1', [id, 'Q3'], [id, 'Q5'])], id), 2)
+  })
 })
 
 test('localDay 用本地时区', () => {

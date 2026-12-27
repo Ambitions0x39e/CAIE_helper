@@ -20,6 +20,8 @@ export interface Intent {
   /** Whatever the destination makes of it — a paper id to prefill, a topic to
    * filter by. A tab that has no use for one ignores it. */
   param?: string
+  /** What 专项练习 is to be filled in with. */
+  practice?: { subject: string; component: string; topics: string[] }
   /** A paper id to show in the PDF preview. */
   open?: string
   /** A form to show over whatever is on screen. */

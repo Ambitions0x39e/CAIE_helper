@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../lib/bridge'
 import type { Intent } from '../../lib/commands'
+import { mainQuestion } from '../../lib/papers'
 import type { MistakeRecord } from '../../lib/types'
 import { notify } from '../../ui/Toast'
 import { Button } from '../../ui/Button'
+import { Overlay } from '../../ui/Overlay'
 import { SegmentedStrip } from '../../ui/SegmentedStrip'
 import { Select } from '../../ui/Select'
+import { QuestionView } from '../manage/QuestionView'
+import { why } from '../mark/run'
 
 const VIEWS = [
   { id: 'paper', label: '按卷' },
@@ -103,6 +107,13 @@ export function Mistakes({ intent }: { intent?: Intent | null }) {
   /** Ticked rows, as positions in `records`, which is how exporting names them.
    * Paper+question is not a key: each sitting of a paper has its own row. */
   const [picked, setPicked] = useState<ReadonlySet<number>>(new Set())
+  /** The papers 看题 can open: lowercased id → the id the library has it under,
+   * which can be in capitals. */
+  const [papers, setPapers] = useState<ReadonlyMap<string, string>>(new Map())
+  /** The question 看题 is open on. */
+  const [viewing, setViewing] = useState<{ paperId: string; question: string } | null>(null)
+  /** The button the 看题 panel grows out of. */
+  const [origin, setOrigin] = useState<DOMRect | null>(null)
 
   const load = () =>
     api()
@@ -112,6 +123,16 @@ export function Mistakes({ intent }: { intent?: Intent | null }) {
 
   useEffect(() => {
     load()
+    api()
+      .then((a) => a.papers())
+      .then((list) =>
+        setPapers(
+          new Map(
+            list.filter((p) => p.qp_path).map((p) => [p.paper_id.toLowerCase(), p.paper_id]),
+          ),
+        ),
+      )
+      .catch((err) => notify('bad', `读不了卷子：${why(err)}`))
   }, [])
 
   // Arriving from the palette: `sub` picks the grouping, `param` is a topic
@@ -119,6 +140,8 @@ export function Mistakes({ intent }: { intent?: Intent | null }) {
   // so the same jump asked for twice lands twice.
   useEffect(() => {
     if (!intent) return
+    // It covers the list the request is about.
+    setViewing(null)
     const asked = VIEWS.find((v) => v.id === intent.sub)?.id
     if (asked) setView(asked)
     if (intent.param !== undefined) setKeys(new Set([intent.param]))
@@ -299,36 +322,54 @@ export function Mistakes({ intent }: { intent?: Intent | null }) {
                         <th>得分</th>
                         <th>{view === 'paper' ? 'Topic' : '卷号'}</th>
                         <th>评语</th>
+                        <th>操作</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {rows.map(([i, r]) => (
-                        <tr key={i} className="align-baseline hover:bg-raised">
-                          <td className="w-8 px-2 py-1.5">
-                            <input
-                              type="checkbox"
-                              checked={picked.has(i)}
-                              onChange={() => toggleRow(i)}
-                            />
-                          </td>
-                          <td className="min-w-14 whitespace-nowrap px-2 py-1.5 tabular-nums">
-                            {r.question_id}
-                          </td>
-                          <td className="min-w-14 whitespace-nowrap px-2 py-1.5 tabular-nums">
-                            {r.score}/{r.max_score}
-                          </td>
-                          <td className="min-w-50 px-2 py-1.5 text-caption text-muted">
-                            {view === 'paper' ? (
-                              <TopicPicker record={r} onDone={load} />
-                            ) : (
-                              r.paper_id
-                            )}
-                          </td>
-                          <td className="selectable w-full px-2 py-1.5 text-caption text-muted">
-                            {r.comment}
-                          </td>
-                        </tr>
-                      ))}
+                      {rows.map(([i, r]) => {
+                        const paperId = papers.get(r.paper_id.toLowerCase())
+                        return (
+                          <tr key={i} className="group align-baseline hover:bg-raised">
+                            <td className="w-8 px-2 py-1.5">
+                              <input
+                                type="checkbox"
+                                checked={picked.has(i)}
+                                onChange={() => toggleRow(i)}
+                              />
+                            </td>
+                            <td className="min-w-14 whitespace-nowrap px-2 py-1.5 tabular-nums">
+                              {r.question_id}
+                            </td>
+                            <td className="min-w-14 whitespace-nowrap px-2 py-1.5 tabular-nums">
+                              {r.score}/{r.max_score}
+                            </td>
+                            <td className="min-w-50 px-2 py-1.5 text-caption text-muted">
+                              {view === 'paper' ? (
+                                <TopicPicker record={r} onDone={load} />
+                              ) : (
+                                r.paper_id
+                              )}
+                            </td>
+                            <td className="selectable w-full px-2 py-1.5 text-caption text-muted">
+                              {r.comment}
+                            </td>
+                            <td className="whitespace-nowrap px-2 py-1.5">
+                              {paperId && (
+                                <button
+                                  onClick={(e) => {
+                                    setOrigin(e.currentTarget.getBoundingClientRect())
+                                    setViewing({ paperId, question: mainQuestion(r.question_id) })
+                                  }}
+                                  className="text-caption text-accent opacity-0
+                                             group-focus-within:opacity-100 group-hover:opacity-100"
+                                >
+                                  看题
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        )
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -337,6 +378,16 @@ export function Mistakes({ intent }: { intent?: Intent | null }) {
           )
         })}
       </div>
+
+      <Overlay open={viewing !== null} origin={origin} onClose={() => setViewing(null)}>
+        {viewing && (
+          <QuestionView
+            paperId={viewing.paperId}
+            initial={viewing.question}
+            onClose={() => setViewing(null)}
+          />
+        )}
+      </Overlay>
     </div>
   )
 }

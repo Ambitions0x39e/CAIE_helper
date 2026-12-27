@@ -1,7 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { api } from '../../lib/bridge'
+import type { Intent } from '../../lib/commands'
 import type { QuerySeason, SyllabusConfig } from '../../lib/types'
-import { Select } from '../../ui/Select'
+import { type Option, Select } from '../../ui/Select'
 import { StepButton } from '../../ui/StepButton'
 import { FIRST_YEAR, SEASONS } from '../download/session'
 import { getSnapshot, startPractice, subscribe } from './job'
@@ -13,18 +14,54 @@ for (let y = thisYear; y >= FIRST_YEAR; y--) YEARS.push(String(y))
 const YEAR_OPTIONS = YEARS.map((y) => ({ value: y, label: y }))
 const SEASON_OPTIONS = SEASONS.map((s) => ({ value: s.code, label: s.label }))
 
-export function Topics() {
+/** What the topics are picked from, and the ones picked. One value, so another
+ * subject or component always takes its topics with it. */
+interface Choice {
+  subject: string
+  component: string
+  /** Can name topics the list lacks: it is filled in before the list arrives. */
+  topics: ReadonlySet<string>
+}
+
+const choose = (subject: string, component = '', topics: readonly string[] = []): Choice => ({
+  subject,
+  component,
+  topics: new Set(topics),
+})
+
+/** The first paper of a syllabus, nothing picked. */
+const firstPaper = (s: SyllabusConfig) => choose(s.syllabus_id, s.paper_types[0]?.digit)
+
+/** `options` with `value` among them: a syllabus can be graded and practised
+ * without the config listing it or its papers. */
+const including = (options: Option[], value: string): Option[] =>
+  !value || options.some((o) => o.value === value)
+    ? options
+    : [{ value, label: value }, ...options]
+
+export function Topics({ intent }: { intent?: Intent | null }) {
   const [syllabuses, setSyllabuses] = useState<SyllabusConfig[]>([])
-  const [subject, setSubject] = useState('')
-  const [component, setComponent] = useState('')
+  const [choice, setChoice] = useState(() => choose(''))
+  const { subject, component } = choice
   const [fromYear, setFromYear] = useState(String(thisYear - 2))
   const [fromSeason, setFromSeason] = useState<QuerySeason>('s')
   const [toYear, setToYear] = useState(String(thisYear - 1))
   const [toSeason, setToSeason] = useState<QuerySeason>('w')
-  const [topics, setTopics] = useState<Record<string, string> | null>(null)
-  const [topicError, setTopicError] = useState<string | null>(null)
-  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  /** The last answer, with what it was asked for. */
+  const [listed, setListed] = useState<{
+    subject: string
+    component: string
+    topics: Record<string, string> | null
+    error: string | null
+  } | null>(null)
   const { busy, stage, failed } = useSyncExternalStore(subscribe, getSnapshot)
+
+  /** The intent last filled in from: what is changed by hand afterwards stays. */
+  const [taken, setTaken] = useState<Intent | null>(null)
+  if (intent?.practice && intent !== taken) {
+    setTaken(intent)
+    setChoice(choose(intent.practice.subject, intent.practice.component, intent.practice.topics))
+  }
 
   useEffect(() => {
     api()
@@ -32,7 +69,7 @@ export function Topics() {
       .then((list) => {
         const sorted = [...list].sort((a, b) => a.syllabus_id.localeCompare(b.syllabus_id))
         setSyllabuses(sorted)
-        if (sorted.length > 0) setSubject(sorted[0].syllabus_id)
+        if (sorted.length > 0) setChoice((c) => (c.subject ? c : firstPaper(sorted[0])))
       })
       .catch(() => setSyllabuses([]))
   }, [])
@@ -40,38 +77,35 @@ export function Topics() {
   const paperTypes = syllabuses.find((s) => s.syllabus_id === subject)?.paper_types ?? []
 
   useEffect(() => {
-    setComponent(paperTypes[0]?.digit ?? '')
-    // Only a new subject resets the component; paperTypes follows from it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [subject, syllabuses])
-
-  useEffect(() => {
-    setTopics(null)
-    setTopicError(null)
-    setPicked(new Set())
     if (!subject || !component) return
     let live = true
+    const land = (topics: Record<string, string> | null, error: string | null) => {
+      if (live) setListed({ subject, component, topics, error })
+    }
     api()
       .then((a) => a.practice_topics(subject, component))
-      .then((r) => {
-        if (!live) return
-        if (r.success) setTopics(r.topics ?? {})
-        else setTopicError(r.error ?? '拿不到 topic 列表')
-      })
-      .catch((err) => live && setTopicError(String(err instanceof Error ? err.message : err)))
+      .then((r) =>
+        r.success ? land(r.topics ?? {}, null) : land(null, r.error ?? '拿不到 topic 列表'),
+      )
+      .catch((err) => land(null, String(err instanceof Error ? err.message : err)))
     return () => {
       live = false
     }
   }, [subject, component])
 
+  const current =
+    listed?.subject === subject && listed.component === component ? listed : null
+  const topics = current?.topics ?? null
+  const picked = Object.keys(topics ?? {}).filter((id) => choice.topics.has(id))
+
   const toggle = (id: string) => {
-    const next = new Set(picked)
+    const next = new Set(choice.topics)
     if (!next.delete(id)) next.add(id)
-    setPicked(next)
+    setChoice({ ...choice, topics: next })
   }
 
   const generate = () =>
-    startPractice(subject, component, Number(fromYear), fromSeason, Number(toYear), toSeason, [...picked])
+    startPractice(subject, component, Number(fromYear), fromSeason, Number(toYear), toSeason, picked)
 
   return (
     <div className="space-y-5">
@@ -80,15 +114,24 @@ export function Topics() {
           className="min-w-0 grow-[3] basis-0"
           label="科目"
           value={subject}
-          onChange={setSubject}
-          options={syllabuses.map((s) => ({ value: s.syllabus_id, label: `${s.syllabus_id} — ${s.name}` }))}
+          onChange={(id) => {
+            const next = syllabuses.find((s) => s.syllabus_id === id)
+            if (next) setChoice(firstPaper(next))
+          }}
+          options={including(
+            syllabuses.map((s) => ({ value: s.syllabus_id, label: `${s.syllabus_id} — ${s.name}` })),
+            subject,
+          )}
         />
         <Select
           className="min-w-0 grow-[2] basis-0"
           label="卷子"
           value={component}
-          onChange={setComponent}
-          options={paperTypes.map((p) => ({ value: p.digit, label: `${p.digit} — ${p.name}` }))}
+          onChange={(digit) => setChoice(choose(subject, digit))}
+          options={including(
+            paperTypes.map((p) => ({ value: p.digit, label: `${p.digit} — ${p.name}` })),
+            component,
+          )}
         />
       </div>
 
@@ -109,7 +152,7 @@ export function Topics() {
         />
       </div>
 
-      {topicError && <div className="text-caption text-warn">{topicError}</div>}
+      {current?.error && <div className="text-caption text-warn">{current.error}</div>}
       {topics && (
         <div
           className="grid gap-x-5 gap-y-1.5 border-t border-hairline pt-5"
@@ -119,7 +162,7 @@ export function Topics() {
             <label key={id} className="flex items-baseline gap-2">
               <input
                 type="checkbox"
-                checked={picked.has(id)}
+                checked={choice.topics.has(id)}
                 onChange={() => toggle(id)}
                 disabled={busy}
               />
@@ -137,7 +180,7 @@ export function Topics() {
           steps={practiceSteps(stage)}
           failed={failed}
           onClick={generate}
-          disabled={picked.size === 0}
+          disabled={picked.length === 0}
         >
           生成
         </StepButton>

@@ -31,6 +31,7 @@ import type {
   SittingDetail,
   SyllabusConfig,
   Trend,
+  WeakTopic,
 } from './types'
 
 /** Mirrors the public methods of `app_web/api.py::Api`. */
@@ -85,6 +86,8 @@ export interface PyApi {
   mistake_topic_keys(): Promise<string[]>
   topics_for(paper_id: string): Promise<Record<string, string> | null>
   tutor_notes(subject_id: string, component: string): Promise<string | null>
+  /** Three at most, the worst first. */
+  weak_topics(subject_id: string, component: string): Promise<WeakTopic[]>
   retag_mistake(
     paper_id: string, question_id: string, topic_id: string | null,
   ): Promise<SimpleResult>
