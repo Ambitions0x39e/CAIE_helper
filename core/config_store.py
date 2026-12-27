@@ -182,7 +182,7 @@ def grading_type_for_paper(
 
     None when the subject or its component isn't recorded, which leaves the
     Mark tab's radio exactly where the user left it. Same component-prefix
-    convention as :func:`get_paper_page_config`: the first digit of the
+    convention as :func:`qp_skip_pages`: the first digit of the
     component, so 21 / 22 / 23 all resolve to Paper 2.
     """
     parts = paper_id.split("_")

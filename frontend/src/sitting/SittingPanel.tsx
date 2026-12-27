@@ -8,7 +8,7 @@ import {
 } from 'react'
 import { type PyApi, api } from '../lib/bridge'
 import type { Intent } from '../lib/commands'
-import { localDay } from '../lib/sittings'
+import { localDay, pct } from '../lib/sittings'
 import type {
   ExportRecord,
   QuestionChange,
@@ -280,7 +280,7 @@ function Loaded({
               typed={!questions.some((q) => q.editable)}
               change={change}
             />
-            <span className="text-section font-semibold">{sitting.percentage.toFixed(1)}%</span>
+            <span className="text-section font-semibold">{pct(sitting.percentage)}</span>
             <span className="text-caption text-muted">
               <Day sitting={sitting} change={change} />
               {topic && ` · ${topic}`}

@@ -119,7 +119,7 @@ def summarise_scores(
 def component_paper_number(paper_id: str) -> str | None:
     """``"9701_s25_qp_21"`` → ``"2"``; None when the id isn't that shape.
 
-    Same convention as ``config_store.get_paper_page_config``: the paper
+    Same convention as ``config_store.qp_skip_pages``: the paper
     number is the component's first digit. The id has to be a *downloaded*
     one (``<subject>_<season><year>_qp_<component>``) — the mark scheme's own
     cover-page id ("9701/21/M/J/25") is not guaranteed to line up with it.

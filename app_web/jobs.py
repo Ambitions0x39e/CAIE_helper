@@ -1,7 +1,8 @@
 """Long-running work on a worker thread, pushing progress to the page.
 
-The Mark tab's two slow operations — parsing a mark scheme and grading a
-paper — take tens of seconds and report as they go. Neither fits the js_api
+Slow operations — parsing a mark scheme, grading, reading MCQ ticks, building
+a practice set, updating — take tens of seconds and report as they go. None
+fits the js_api
 request/response shape: a method that blocks that long would hang the bridge
 and produce a single answer at the end, which is exactly what F3.4 forbids.
 
@@ -12,9 +13,9 @@ alternative (the frontend polling a status method) stays the fallback if some
 backend ever proves unreliable; nothing here depends on which is used beyond
 this file.
 
-**One job at a time.** Both operations mutate the same analysis state, and the
-A single in-progress flag is what guards them. The
-guard lives here so every caller inherits it rather than remembering it.
+**One job at a time.** Parsing and grading share the analysis state, and a
+single in-progress flag is what guards it. The guard lives here so every caller
+inherits it rather than remembering it.
 """
 from __future__ import annotations
 

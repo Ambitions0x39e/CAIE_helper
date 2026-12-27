@@ -181,7 +181,7 @@ iOS 的。
 - **requests** for downloading PDFs
 - **ruff** (E/F/I/UP/B/SIM) + **mypy strict** for linting/typing
 
-`core/gt_parser.py` is UI-agnostic and drives the 分数线 view. The syllabus
+`core/gt_parser.py` is UI-agnostic and drives the 分数线 view and the trend chart's grade lines. The syllabus
 config has no in-app editor — `data/syllabus_config.json` is edited by hand.
 
 ## Architecture
@@ -190,32 +190,40 @@ config has no in-app editor — `data/syllabus_config.json` is edited by hand.
 - `app_web/main.py` — the pywebview host: opens the window, loads
   `frontend/dist/index.html` off disk, and hands the page an `Api` instance as
   `js_api`. `CIE_DEV=1` points it at the Vite dev server instead; `CIE_DEBUG=1`
-  restores devtools.
+  restores devtools. It migrates the data directory (`core/migrate.py`) before
+  creating `Api`.
 - `app_web/api.py` — every `window.pywebview.api.*` method. Thin adapters only:
   take JSON, build the Pydantic model, call `core`/`modules`, return
   `model_dump(mode="json")`. A business rule appearing here is in the wrong layer.
   Failures come back one way — `_invalid` folds `ValidationError` into the same
   `{success, error}` shape the operations return, so the frontend never has to
   handle a rejected promise for a mistyped paper id.
-- `app_web/jobs.py` — long-running work (parse, grade, MCQ detect, practice build) runs on a
+- `app_web/jobs.py` — long-running work (parse, grade, MCQ detect, practice build, update) runs on a
   thread and pushes progress events to the page; one in-progress flag at a time.
-- `frontend/src/App.tsx` — the five-tab shell (下载 / 管理 / 练习 / 批改 / 设置) plus the
-  overlay root that full-cover panels portal into.
-- `frontend/src/tabs/<tab>/` — one directory per tab. `manage/` splits into
-  `Overview` (donut + per-syllabus cards), `Organize` (icon / detail
-  layouts) and `QuestionView` (看题, one of a paper's actions); `practice/` into `Topics` (专项练习), `Mistakes` (错题本) and
-  `Exports` (导出记录); `mark/` into `SetupStep` / `GradeStep` / `McqStep` /
-  `ResultsStep`.
-  - **A grading run lives in `mark/run.ts`, at module scope.** A hand-back is
-    started from 练习 and lands on 批改's results through an `App` intent; its
-    first events arrive before 批改 has mounted, so a listener bound with the
-    module is the only one that hears them all.
-  - **The donut counts one unit per paper, not per mark.** A Pending record has
-    no `score_total` (`completed_requires_scores` only demands them for
-    Completed), so the grey slice has no marks to contribute. Each paper is one
-    unit: a completed one splits into earned/lost by its score rate, a pending
-    one is one whole grey unit. `frontend/src/lib/papers.test.ts` pins the
-    slices summing to the paper count.
+- `frontend/src/App.tsx` — the six-tab shell (总览 / 下载 / 管理 / 练习 / 批改 / 设置), the
+  sitting and PDF preview hosts, and the overlay root that full-cover panels
+  portal into. It opens on 总览.
+- `frontend/src/tabs/<tab>/` — one directory per tab. `overview/` is the page
+  plus `SyllabusPanel` (one syllabus: `TrendChart`, tutor note, every score);
+  `manage/` splits into `Organize` (卷子, icon / detail layouts), `Sittings`
+  (作答记录) and `QuestionView` (看题, one of a paper's actions); `practice/` into
+  `Topics` (专项练习), `Mistakes` (错题本) and `Exports` (导出记录); `mark/` into
+  `SetupStep` / `GradeStep` / `McqStep` / `ResultsStep`.
+  - **What the 批改 tab holds lives in `mark/run.ts`, at module scope** (the
+    transitions are in `mark/state.ts`). A hand-back is started from 练习 and
+    lands on 批改's results through an `App` intent; its first events arrive
+    before 批改 has mounted, so a listener bound with the module is the only one
+    that hears them all.
+  - **A regrade target takes effect only for its own parse** (`mark/state.ts`).
+    Grading a whole paper into an existing sitting is asked for before the paper
+    is parsed, and an earlier parse can hold another attempt's answers.
+- `frontend/src/sitting/` — what every tab shares about sittings: `SittingPanel`
+  (one sitting, question by question) and `ScoreForm` (记分), both opened through
+  `host.tsx`. `lib/useSittings.ts` holds the one copy of the list.
+  - **Statistics count whole papers that are not partial** (`whole()` in
+    `lib/sittings.ts`): practice sets, mistake redos and half-graded papers are
+    not comparable with each other. The donut is one unit per sitting, not per
+    mark, split by its score rate. `lib/sittings.test.ts` pins both.
 - `frontend/src/ui/` — the shared primitives. `Overlay` is the full-cover panel
   (portal + clip-path grow from the clicked rect); `PdfPreview` the paper reader
   built on it, one host at the app root, showing the PDF in the webview's own
@@ -226,10 +234,16 @@ config has no in-app editor — `data/syllabus_config.json` is edited by hand.
 
 ### `core/` — infrastructure layer
 - **`settings.py`** — `AppSettings` (paths: `~/.cie_helper/`) and `MailConfig` (SMTP from .env). Singleton `app_settings` imported by all modules.
-- **`storage.py`** — `CSVStore` loads/saves `PaperRecord` list from/to `~/.cie_helper/data.csv` via the stdlib `csv` module. Provides `load_all`, `save_all`, `append`, `update`, `delete`. `MistakeStore` is its append-only sibling for `mistakes.csv`, and `AttemptStore` for `attempts.csv` — every graded question with full marks included, the denominator the mistake rows lack. All three open with `newline=""` — without it the csv module's `
-` gets translated again on Windows and every row is followed by a blank line. `ExportStore` keeps the export records: one `~/.cie_helper/exports/<export_id>.cpd` per exported practice set or batch of mistakes, a zip of `manifest.json` (`ExportManifest`) and `blank.pdf`. One file per export so `exports/` lists exports and nothing else; a zip cannot be edited in place, so every write builds a new one beside it and `os.replace`s it in.
-- **`models.py`** — `PaperRecord` Pydantic model with computed `percentage` field and cross-field validators (scores required when Completed, raw ≤ total).
-- **`config_store.py`** — `ConfigStore` reads `data/syllabus_config.json` (syllabus names + paper type labels used by analytics); `grading_type_for_paper` resolves a paper_id to its grading path, and `qp_skip_pages` reads `data/paper_page_config.json`. Read-only: both files are edited by hand.
+- **`storage.py`** — the four CSV tables under `~/.cie_helper/`, read and written with the stdlib `csv` module:
+  - `CSVStore`, `data.csv`: the library, one `PaperRecord` per paper — its files and `sent_to_gn`, no score.
+  - `SittingStore`, `sittings.csv`: **the only place a score lives**, one row per sitting.
+  - `AttemptStore`, `attempts.csv`: every graded question with full marks included, the denominator the mistake rows lack.
+  - `MistakeStore`, `mistakes.csv`: the questions that lost marks. Its rows and the attempt rows carry the `sitting_id` they belong to.
+
+  All four open with `newline=""` — without it the csv module's `\r\n` gets translated again on Windows and every row is followed by a blank line. Every write goes to a temp file, is `fsync`ed and `os.replace`d over the table: these are the only copy of the scores, and a write can be cut short anywhere. One lock in the module is held around reads as well as writes, because Windows will not replace a file another thread has open. A table with unreadable rows raises, naming all of them; no row is silently dropped. `ExportStore` keeps the export records: one `~/.cie_helper/exports/<export_id>.cpd` per exported practice set or batch of mistakes, a zip of `manifest.json` (`ExportManifest`) and `blank.pdf`. One file per export so `exports/` lists exports and nothing else; a zip cannot be edited in place, so every write builds a new one beside it and `os.replace`s it in.
+- **`models.py`** — `PaperRecord` (a paper in the library), `Sitting` (one scored attempt at a paper or an export; there is no in-progress state, a row is a score; `percentage` and `partial` are computed, `missing` lists the ungraded questions), `AttemptRecord` / `MistakeRecord` (one graded question of a sitting), and the `.cpd`'s `ExportManifest`.
+- **`migrate.py`** — turns a 2.x data directory (scores on `data.csv`, recognised by its `status` column) into these tables. `main.py` runs it before `Api` exists, because a store writes an empty file where its own is missing. Everything is read and validated before the first write; a row that cannot be carried over, or an export that cannot be opened, stops it with nothing touched and the window shows the reason instead of the app. The old tables are copied to `~/.cie_helper/backup-2.x/` (`backup-2.x-2` and so on if taken), and `data.csv` is replaced last, so a run cut short is run again from the start.
+- **`config_store.py`** — `ConfigStore` reads `data/syllabus_config.json` (syllabus names + paper type labels); `grading_type_for_paper` resolves a paper_id to its grading path, and `qp_skip_pages` reads `data/paper_page_config.json`. Read-only: both files are edited by hand.
 - **`gt_parser.py`** — `GTParser` parses CIE grade threshold PDFs into `GTDocument` / per-option `GradeThreshold`. Three things to know, all covered by `tests/test_gt_parser.py`:
   - **Tables come from ruling lines**, not pdfplumber's `extract_tables()` — CIE draws every border as a thin `LTRect`. Verticals from *different tables on one page* must not be pooled (that sliced `250` into `25`+`0`), and multi-line cells must be read line-by-line or their glyphs interleave.
   - **CID decoding is derived, not transcribed.** These PDFs embed Arial as an Identity-H subset with no ToUnicode *and* the font's own `cmap` stripped, so pdfminer emits `(cid:N)` where N is the raw glyph id. Those ids follow the standard Macintosh TrueType glyph order, whose entries 3–97 are printable ASCII — `_cid_to_char` computes that. The hand-transcribed table it replaced came from one document and silently mistranslated every other syllabus (9701_w25 reported a D boundary of `10` instead of `103`). **Never re-introduce a per-file CID table.**
@@ -237,35 +251,38 @@ config has no in-app editor — `data/syllabus_config.json` is edited by hand.
 
 ### `modules/` — business logic layer
 - **`downloader.py`** — `PaperDownloader` streams PDFs from CIEFrank or PapaCambridge, saves to `~/.cie_helper/pdfs/`, appends `PaperRecord` to store. Uses `_DownloadError` (never leaks outside module).
-- **`manager.py`** — `PaperManager` handles score submission (marks Completed, timestamps), record deletion (optionally removes local PDFs), and reading a paper's PDFs for the in-app preview.
+- **`manager.py`** — `PaperManager` handles record deletion (optionally removes local PDFs) and reading a paper's PDFs for the in-app preview.
+- **`sittings.py`** — the rules for recording, editing and deleting a sitting, over the three score tables (`Book`). A recorded score is a new sitting unless it names an existing one. A graded sitting's score is the sum of its attempt rows; only one with no rows takes a typed total. A question has one row per `(sitting_id, paper_id, question_id)`. Everything is read and validated before the first write, and no row may name a sitting that is not there — nothing could delete it — so a new sitting is written before its rows and a deleted one after them. The callers in `api.py` hold `_write_lock` around each change: every bridge call has its own thread, and two read-modify-writes at once lose one.
 - **`mailer.py`** — `GoodNotesMailer` sends QP PDF to GoodNotes import email via SMTP SSL, updates `sent_to_gn` flag on success. Uses `_MailError` (never leaks outside module).
 - **`updater.py`** — in-app update check / download / silent install against GitHub releases.
 - **`question_pdf.py`** — crops whole questions out of their QPs (vector) and composes them into one PDF, each main question starting a new page. `crops_for_paper(trim=True)` cuts the answer space out, for a model reading the question (practice classification); an export passes `trim=False` and keeps it, since the paper is worked on. Every exported page carries a footer marker in 6pt grey Courier inside the bottom margin — `CIEH <export_id> <paper_id> <Q> i/n` — which is how pages handed back are matched to questions. Takes anything with `paper_id`/`question_id`: the 错题本 export hands it mistake rows, 专项练习 its picks.
 - **`exports.py`** — an export's record: lays the questions out through `question_pdf` and snapshots, per paper, the mark scheme parts of the exported questions, the grading type and the topic list into the `ExportManifest`. Handing the paper back reads the snapshot, never the MS cache or the syllabus, which may since have been re-parsed. No mark scheme goes into the blank paper: answers come after grading.
 - **`practice.py`** — 专项练习. Expands a session range, finds the component's QPs per session, downloads what is missing, classifies every main question by syllabus topic (one vision call per paper, cached in `~/.cie_helper/.cache/topics/` together with the topic list it was made against), parses the mark schemes it has no parse of, and exports the questions on the chosen topics through `exports`. An MCQ component is refused: the segmenter cannot split those papers into questions. Question ids are `Q`-prefixed (`"Q3"`) like the segmenter's and the mark scheme's, so `"Q3"` matches `"Q3a"`.
-- **`profile.py`** + **`tutor.py`** — the tutor notes. `profile` turns `attempts.csv` into per-topic loss rates for one syllabus × component (a re-graded paper counts once); `tutor` rewrites `~/.cie_helper/tutor/<subject>_p<N>.md` from it after every confirmed run, on a thread of its own. **The grading path must never import either** — a grader that has read "keeps losing marks on Equilibria" marks Equilibria harder; `tests/test_tutor.py` fails if `workflow` or `sheet` reaches them. Notes are refiled per question: a confirmed run refiles only the questions it graded, and the paper's other questions keep their filings.
-- **`grade_lines.py`** — the 管理 trend chart's A* / A / B / C lines: each paper's boundaries from its session's grade-threshold PDF (the per-component table `GTParser` reads into `GTDocument.components`), as percentages of the paper's maximum. A component has no published A*; it is taken as halfway between A and full marks. The chart plots `position()` — the score on a grade scale where C/B/A/A* are 1–4 and full marks 5, interpolated inside its band — so the four lines stay flat and a paper's difficulty is factored out. `GradeLines.trend` also hands those positions, in scoring order, to **`progress.py`** — a one-tailed Wilcoxon rank-sum test of the later half against the earlier one (exact up to 10 in the earlier half, normal approximation above) — but only when every paper is one component's, which is what the line under the chart reports. A missing threshold PDF is fetched from CIEFrank, and each session's table is cached in `~/.cie_helper/.cache/gt/`.
+- **`profile.py`** + **`tutor.py`** — the tutor notes. `profile` turns `attempts.csv` into per-topic loss rates for one syllabus × component (only the latest grading of each question counts, so a paper done twice does not weigh double); `tutor` keeps `~/.cie_helper/tutor/<subject>_p<N>.md` and the ledger beside it (`.json`), updated after every confirmed run and pruned when a sitting is deleted, on a thread of its own. `api.py` serialises those with `_notes_lock`, which is never held together with `_write_lock`: a note rewrite holds it across a model call, and recording a score must not wait for that. **The grading path must never import either** — a grader that has read "keeps losing marks on Equilibria" marks Equilibria harder; `tests/test_tutor.py` fails if `workflow` or `sheet` reaches them. Notes are refiled per question: a confirmed run refiles only the questions it graded, and the paper's other questions keep their filings.
+- **`grade_lines.py`** — the trend chart's (总览 → a syllabus) A* / A / B / C lines: each paper's boundaries from its session's grade-threshold PDF (the per-component table `GTParser` reads into `GTDocument.components`), as percentages of the paper's maximum. A component has no published A*; it is taken as halfway between A and full marks. The chart plots `position()` — the score on a grade scale where C/B/A/A* are 1–4 and full marks 5, interpolated inside its band — so the four lines stay flat and a paper's difficulty is factored out. `GradeLines.trend` takes sittings, plots every one, and hands the positions of each paper's first sitting (a second score on the same questions is partly memory), in the order done, to **`progress.py`** — a one-tailed Wilcoxon rank-sum test of the later half against the earlier one (exact up to 10 in the earlier half, normal approximation above) — but only when every paper is one component's, which is what the line under the chart reports. A missing threshold PDF is fetched from CIEFrank, and each session's table is cached in `~/.cie_helper/.cache/gt/`.
 - **`question_view.py`** — 看题: one main question beside its mark scheme, as PNGs of the PDFs, with no model involved. The question comes from `question_pdf`; the mark scheme is located from the labels in its table's first column, and cached per paper in `~/.cie_helper/.cache/questions/`. A label on a full-page image cannot be read, so whatever a question might have on an image page is shown in every question it could belong to — a slice too many is visible, a missing part of the answer is not. An MCQ paper is refused, as in `practice`.
 - **`marking/`** — the Mark tab's pipeline, split out because these served one flow: `ms_parser` (mark scheme → `PaperConfig`), `mcq_parser`, `page_segmenter` (question regions), `renderer` (page → image clips), `grader` (LLM grading), `sheet` (a grading run), `workflow` (the Mark tab's other decisions). Outside `app_web/api.py`, only `question_pdf`, `question_view`, `exports`, `practice` and `profile` import them.
   - **`page_segmenter` is two-phase**: `scan_document(pdf)` does every PDF-only step and `match_scanned(doc, question_ids)` the rest, so the Mark tab can scan the answer paper *while* the mark scheme is still parsing. `segment_questions_report()` is still the one-shot composition of the two.
   - **A grading run is a `Sheet`**: answer pages in one PDF, each item naming the paper and mark scheme sub-question (`"Q3a"`) it answers. `grade_sheet` grades every item against its own paper's `PaperConfig`, grading type and topic list, so one run can span several papers; results carry `paper_id`, and the results page keys them `"<paper_id>:<question>"`. A whole paper is a sheet of `kind="paper"`. The MS cache stores the grading type the paper was last parsed for (`PaperConfig.paper_type`).
-  - **An export handed back** becomes a sheet through `sheet_from_export`: `pages_by_question` reads every page's footer marker and gives an unmarked page (one added in GoodNotes) to the question before it; each main question then expands into its mark scheme parts from the `.cpd` snapshot. The markers are read with `LAParams(all_texts=True)`, because a layered export may wrap each page in a form XObject — the segmenter must not share that setting, which makes it read short words as question numbers. Confirming a hand-back files attempts and mistakes under each question's own paper, writes no `PaperRecord` score (it is not the whole paper), and marks the record graded; its answers are then typeset from the snapshot (`answer_sheet.typeset_answers`).
+  - **An export handed back** becomes a sheet through `sheet_from_export`: `pages_by_question` reads every page's footer marker and gives an unmarked page (one added in GoodNotes) to the question before it; each main question then expands into its mark scheme parts from the `.cpd` snapshot. The markers are read with `LAParams(all_texts=True)`, because a layered export may wrap each page in a form XObject — the segmenter must not share that setting, which makes it read short words as question numbers. Confirming a hand-back records one sitting of the export (`source` is the `export_id`) and files attempts and mistakes under each question's own paper. An export counts as handed back once a sitting names it, and only then are its answers typeset from the snapshot (`answer_sheet.typeset_answers`).
+  - **A score goes into the sitting it was started from only if it is of the same paper or export.** `api._sitting_of` compares the id being confirmed — for a whole paper, the one typed on the results page — with the sitting's `source`; otherwise it is a new sitting. An MCQ score is a sitting with no question rows.
   - **`workflow.py` and `sheet.py` must never import `app_web`.** That constraint is what makes the grading pipeline testable (`tests/test_marking_workflow.py`); keep user-facing strings on the UI side of the boundary.
 
 ### Data patterns
 - **Result objects** — all operations return typed result objects (`DownloadResult`, `MailResult`, `UpdateResult`, `DeleteResult`, `PdfResult`) with `success: bool`, `error: str | None`, and operation-specific fields. Exceptions are caught and wrapped — never propagate to the UI layer.
-- **Validation at boundaries** — `DownloadRequest`, `MailRequest`, `ScoreUpdate`, `DeleteRequest` are Pydantic models that validate user input at the entry point.
-- **CSV as database** — file lives at `~/.cie_helper/data.csv`; no SQL database.
-- **`.env`** — SMTP credentials stored at repo root, loaded by `MailConfig`/pydantic-settings.
+- **Validation at boundaries** — `DownloadRequest`, `MailRequest`, `ScoreEntry`, `QuestionEdit`, `DeleteRequest` are Pydantic models that validate user input at the entry point.
+- **CSV as database** — `data.csv`, `sittings.csv`, `attempts.csv` and `mistakes.csv` in `~/.cie_helper/`; no SQL database.
+- **`.env`** — SMTP and grader credentials in `~/.cie_helper/.env`, loaded by `MailConfig` / `GraderConfig` through pydantic-settings.
+- **Tests never see real data** — `tests/conftest.py` points `USERPROFILE` / `HOME` at a temp directory at module level, not in a fixture: `app_settings` fixes its directories at import time.
 - **No package re-exports** — `modules/__init__.py` and `modules/marking/__init__.py` are deliberately empty of imports, so `import modules.marking.page_segmenter` doesn't drag in siblings' heavy deps. `tests/test_modules_import.py` guards this in a subprocess. `core/__init__.py` is empty of imports for the same reason — `from core.models import PaperType` must not pull in `storage` and `settings` to reach an enum.
 
 ### Syllabus config
-- `data/syllabus_config.json` — JSON array of `{syllabus_id, name, paper_types[]}` entries. Read by the 管理 and 下载 tabs for syllabus/paper-type labels, and by `manage/paper_icon.py`, which picks a subject glyph by **keyword in the name** rather than by code — one entry covers a subject at both IGCSE and A Level, and a new code needs no table edit. **No in-app editor** since the Streamlit admin page was removed — edit the JSON by hand.
+- `data/syllabus_config.json` — JSON array of `{syllabus_id, name, paper_types[]}` entries. Read by the 总览, 管理 and 下载 tabs for syllabus/paper-type labels. `frontend/src/lib/papers.ts` picks a subject glyph by **keyword in the name** rather than by code — one entry covers a subject at both IGCSE and A Level, and a new code needs no table edit. **No in-app editor** since the Streamlit admin page was removed — edit the JSON by hand.
 
 ## Key conventions
 
 - Uses `from __future__ import annotations` everywhere
-- `typing.Literal` for string enum patterns (DownloadSource, PaperRecord.status)
+- `typing.Literal` for string enum patterns (DownloadSource, Sitting.kind)
 - Cross-field validation via `@model_validator(mode="after")`
 - Private exception classes (`_DownloadError`, `_MailError`) to encapsulate module internals
 - Layering is one-directional: `core ← modules ← app_web ← frontend`. Nothing in `core/` or `modules/` may import `app_web`.

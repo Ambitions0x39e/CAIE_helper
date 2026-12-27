@@ -100,8 +100,8 @@ export function Mistakes({ intent }: { intent?: Intent | null }) {
   const [view, setView] = useState<ViewId>('paper')
   const [keys, setKeys] = useState<ReadonlySet<string>>(new Set())
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(new Set())
-  /** Ticked rows, as positions in `records`. The store is append-only, so a
-   * position is stable; paper+question is not, because a re-grade repeats it. */
+  /** Ticked rows, as positions in `records`, which is how exporting names them.
+   * Paper+question is not a key: each sitting of a paper has its own row. */
   const [picked, setPicked] = useState<ReadonlySet<number>>(new Set())
 
   const load = () =>
@@ -145,8 +145,7 @@ export function Mistakes({ intent }: { intent?: Intent | null }) {
     return keys.size === 0 ? all : all.filter(([, r]) => keys.has(topicKey(r)))
   }, [records, keys])
 
-  /** Papers in first-seen order — the store is append-only, so that is
-   * chronological and the newest paper stays where the user left it. */
+  /** Groups in first-seen order, which is the store's own. */
   const groups = useMemo(() => {
     const out = new Map<string, (readonly [number, MistakeRecord])[]>()
     for (const entry of filtered) {

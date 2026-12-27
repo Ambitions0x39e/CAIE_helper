@@ -774,8 +774,8 @@ class Api:
         return [records[i] for i in sorted(indices) if 0 <= i < len(records)]
 
     def export_mistakes_csv(self, indices: list[int]) -> Payload:
-        """Write the selection to a file the user picks. Same columns as the
-        store's own file, so it reads back into anything that reads the store."""
+        """Write the selection to a file the user picks, in the columns
+        ``to_csv`` gives it."""
         chosen = self._chosen_mistakes(indices)
         if not chosen:
             return {"success": False, "error": "请先勾选要导出的错题"}

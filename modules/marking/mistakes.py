@@ -171,8 +171,8 @@ def filter_by_topic(
 def to_csv(records: Iterable[MistakeRecord]) -> str:
     """Serialise records to CSV text, header included.
 
-    Same columns and order as ``MistakeStore``'s own file, so an exported
-    selection can be read back by anything that reads the store.
+    ``MistakeStore``'s columns in its order, less ``sitting_id``, which means
+    nothing outside this data directory. The store reads a file without it.
     """
     buffer = io.StringIO()
     # Excel opens \r\n rows fine and a fixed terminator keeps the output

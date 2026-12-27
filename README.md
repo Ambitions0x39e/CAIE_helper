@@ -9,11 +9,13 @@ It runs on Windows and on Macs with Apple Silicon. The interface is in Chinese.
 ## Features
 
 - Download question papers and mark schemes in bulk by syllabus and exam series, and look up grade thresholds.
+- Start from the overview (总览): your average and best across complete whole papers, each syllabus's latest, best and average, the practice sets you haven't handed back, and what you did last.
+- Keep a record of every attempt (管理 → 作答记录): whole papers, practice sets and redone mistakes. Open one to see where the marks went, correct a score or topic, mark the questions still missing, or delete it. A paper you marked yourself can be entered as a total (记分).
 - Have a PDF of your answers marked. Each question is scored mark point by mark point, with a reason for each, and you can adjust any score before saving it.
 - Redo the questions you lost marks on. The app collects them as you go, sorts them by paper or topic, and exports them as a PDF.
 - Practise by topic. Pick the topics and a range of exam series to get a PDF of the matching questions, then hand it back for marking when you've finished.
 - Read any question next to its own part of the mark scheme.
-- Follow your scores in each paper against the A\*, A, B and C boundaries, with notes on the mistakes you keep making.
+- Pick a syllabus on the overview to follow your scores in each paper against the A\*, A, B and C boundaries, with notes on the mistakes you keep making.
 
 Marking handles both written and multiple-choice papers. Topic practice and the question-by-question view work with written papers only.
 

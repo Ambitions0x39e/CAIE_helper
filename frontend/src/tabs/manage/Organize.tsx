@@ -7,7 +7,7 @@ import type { Intent } from '../../lib/commands'
 import { useKept } from '../../lib/kept'
 import { PAPER_ORDERS, type PaperOrder, groupBySyllabus, subjectGlyph } from '../../lib/papers'
 import { ringOffsets } from '../../lib/ring'
-import { latestOf, localDay, sittingsOf } from '../../lib/sittings'
+import { latestOf, localDay, pct, sittingsOf } from '../../lib/sittings'
 import type { PaperRecord, Sitting, SyllabusConfig } from '../../lib/types'
 import { useSittings, useSittingsFailed } from '../../lib/useSittings'
 import { openScoreForm, openSitting } from '../../sitting/host'
@@ -529,7 +529,7 @@ function DetailList({
                   {last && `${last.score_raw}/${last.score_total}`}
                 </td>
                 <td className="px-2 py-1 tabular-nums">
-                  {last && `${last.percentage.toFixed(1)}%`}
+                  {last && pct(last.percentage)}
                 </td>
                 <td className="px-2 py-1 text-caption text-muted tabular-nums">
                   {last && localDay(last.done_at)}

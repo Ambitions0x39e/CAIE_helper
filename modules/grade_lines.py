@@ -1,4 +1,4 @@
-"""Each paper's score against its own A* / A / B / C — the 管理 trend chart.
+"""Each paper's score against its own A* / A / B / C — the 总览 trend chart.
 
 A paper's lines come from its session's grade-threshold PDF: the table of
 single-component boundaries printed above the options. The PDF is fetched from
