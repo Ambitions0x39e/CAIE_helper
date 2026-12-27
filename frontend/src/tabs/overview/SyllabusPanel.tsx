@@ -1,16 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../lib/bridge'
-import { paperDigit, subjectGlyph } from '../../lib/papers'
-import { bySyllabus, localDay, stats, tally, type Tally } from '../../lib/sittings'
-import type { Sitting, SyllabusConfig, Trend } from '../../lib/types'
-import { useSittings } from '../../lib/useSittings'
+import { paperDigit } from '../../lib/papers'
+import { localDay, pct, tally } from '../../lib/sittings'
+import type { Sitting, Trend } from '../../lib/types'
 import { openSitting } from '../../sitting/host'
 import { BackButton } from '../../ui/BackButton'
 import { Donut } from '../../ui/Donut'
-import { Glyph } from '../../ui/Glyph'
-import { Overlay } from '../../ui/Overlay'
 import { SegmentedStrip } from '../../ui/SegmentedStrip'
-import { ProgressLine, TrendChart } from './TrendChart'
+import { ProgressLine, TrendChart } from '../manage/TrendChart'
 
 /** A paper's marks over time need at least two points to be a line. */
 const MIN_FOR_TREND = 2
@@ -19,24 +16,7 @@ const MIN_FOR_TREND = 2
  * is a single digit, so it cannot collide with this. */
 const ALL = 'all'
 
-/** The three ring sizes: the overall one, a card's, and the panel header's. */
-const DONUT_BIG = 168
-const DONUT_SMALL = 68
-const DONUT_PANEL = 96
-
-function pct(value: number): string {
-  return `${value.toFixed(1)}%`
-}
-
-/** A label and its number on one line — the card's and the summary's stats. */
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-center gap-2">
-      <span className="text-caption text-muted">{label}</span>
-      <span className="text-subhead font-semibold tabular-nums">{value}</span>
-    </div>
-  )
-}
+const DONUT_SIZE = 96
 
 /** A topic line and the reasons nested under it, read off the note's
  * Markdown: `- Vectors 3题 7/16分` then indented `  - 失误 4分：…`. */
@@ -88,132 +68,20 @@ function TutorNote({ syllabusId, component }: { syllabusId: string; component: s
   )
 }
 
-function Legend({ t }: { t: Tally }) {
-  const earnedRate = t.total ? (t.earned / t.total) * 100 : 0
-  const rows = [
-    { label: '得分', value: `${t.total} 次 · ${pct(earnedRate)}`, color: 'var(--ui-ok)' },
-    { label: '失分', value: pct(100 - earnedRate), color: 'var(--ui-bad)' },
-  ]
-  return (
-    <div className="space-y-2">
-      {rows.map((r) => (
-        <div key={r.label} className="flex items-center gap-2 text-caption">
-          <span
-            className="size-2.5 shrink-0 rounded-full"
-            style={{ background: r.color }}
-          />
-          <span>{r.label}</span>
-          <span className="text-muted tabular-nums">{r.value}</span>
-        </div>
-      ))}
-    </div>
-  )
-}
-
-export function Overview({ syllabuses }: { syllabuses: SyllabusConfig[] }) {
-  const sittings = useSittings()
-  const [open, setOpen] = useState<string | null>(null)
-  /** The card the panel grows out of. */
-  const [origin, setOrigin] = useState<DOMRect | null>(null)
-
-  const names = useMemo(
-    () => new Map(syllabuses.map((s) => [s.syllabus_id, s.name])),
-    [syllabuses],
-  )
-
-  const groups = useMemo(() => bySyllabus(sittings ?? []), [sittings])
-
-  if (sittings === null) return null
-
-  const overall = tally(sittings)
-  const total = stats(sittings)
-
-  if (total === null) {
-    return <div className="text-section text-muted">暂无记录</div>
-  }
-
-  const detail = open ? groups.find(([id]) => id === open) : null
-
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-5 rounded-ui border border-hairline bg-panel p-5">
-        <Donut
-          tally={overall}
-          size={DONUT_BIG}
-          value={String(overall.total)}
-          label="总体"
-        />
-        <Legend t={overall} />
-        <div className="ml-auto space-y-2 text-right">
-          <Stat label="平均" value={pct(total.average)} />
-          <Stat label="最高" value={pct(total.best)} />
-          <Stat label="学科" value={`${groups.length} 门`} />
-        </div>
-      </div>
-
-      {/* Two across on a normal window — a card carries three stats beside its
-          ring, and squeezing a third column shortens every one of them. */}
-      <div
-        className="grid gap-3"
-        style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(24rem, 1fr))' }}
-      >
-        {groups.map(([id, records]) => {
-          const t = tally(records)
-          // A group holds at least one sitting.
-          const marks = stats(records)!
-          return (
-            <button
-              key={id}
-              onClick={(e) => {
-                setOrigin(e.currentTarget.getBoundingClientRect())
-                setOpen(open === id ? null : id)
-              }}
-              aria-expanded={open === id}
-              className={`flex items-center gap-4 rounded-ui border border-hairline p-5 text-left
-                          transition-colors ${open === id ? 'bg-raised' : 'bg-panel hover:bg-raised'}`}
-              style={{ transitionDuration: 'var(--dur-fast)' }}
-            >
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex items-center gap-2">
-                  <Glyph name={subjectGlyph(names.get(id))} className="size-5 text-accent" />
-                  <span className="text-section font-bold tabular-nums">{id}</span>
-                </div>
-                <div className="truncate text-caption text-muted">{names.get(id) ?? ''}</div>
-                <div className="h-1" />
-                <Stat label="最近" value={pct(marks.latest)} />
-                <Stat label="最佳" value={pct(marks.best)} />
-                <Stat label="共" value={`${marks.count} 次`} />
-              </div>
-              <Donut tally={t} size={DONUT_SMALL} />
-            </button>
-          )
-        })}
-      </div>
-
-      <Overlay open={detail !== null} origin={origin} onClose={() => setOpen(null)}>
-        {detail && (
-          <SyllabusDetail
-            syllabusId={detail[0]}
-            name={names.get(detail[0]) ?? detail[0]}
-            records={detail[1]}
-            onClose={() => setOpen(null)}
-          />
-        )}
-      </Overlay>
-    </div>
-  )
-}
-
 /** Every paper's place among its own grade boundaries, and the rank-sum
  * verdict on them. Null until it arrives, after the panel itself: a session
  * whose threshold file is not on disk yet is fetched first. */
 function useTrend(attempts: Sitting[]): Trend | null {
-  const key = attempts.map((a) => a.sitting_id).join(' ')
+  // All the answer depends on: a sitting can be edited while its ids stay.
+  const key = JSON.stringify(
+    attempts.map((a) => [a.sitting_id, a.score_raw, a.score_total, a.done_at]),
+  )
   const [got, setGot] = useState<{ key: string; trend: Trend } | null>(null)
   useEffect(() => {
     let live = true
+    const ids = (JSON.parse(key) as [string][]).map(([id]) => id)
     api()
-      .then((a) => a.trend(key.split(' ')))
+      .then((a) => a.trend(ids))
       .then((trend) => live && setGot({ key, trend }))
       .catch(() => live && setGot({ key, trend: { points: {}, progress: null } }))
     return () => {
@@ -223,7 +91,8 @@ function useTrend(attempts: Sitting[]): Trend | null {
   return got?.key === key ? got.trend : null
 }
 
-function SyllabusDetail({
+/** One syllabus: its trend, the tutor's note and every mark. */
+export function SyllabusDetail({
   syllabusId,
   name,
   records,
@@ -235,8 +104,7 @@ function SyllabusDetail({
   records: Sitting[]
   onClose: () => void
 }) {
-  /** `all`, or the paper number the marks are narrowed to. */
-  const [paper, setPaper] = useState(ALL)
+  const [picked, setPaper] = useState(ALL)
 
   /** Which papers of this syllabus have been sat — Paper 1 and Paper 3 for
    * one subject, 1 through 5 for another. */
@@ -244,6 +112,10 @@ function SyllabusDetail({
     () => [...new Set(records.map((r) => paperDigit(r.source)))].sort(),
     [records],
   )
+
+  /** `all`, or the paper number the marks are narrowed to. Deleting that
+   * paper's last sitting, from the panel over this one, takes its segment. */
+  const paper = digits.includes(picked) ? picked : ALL
 
   /** The component the note is about: the one picked, or the only one. */
   const component = paper !== ALL ? paper : digits.length === 1 ? digits[0] : null
@@ -267,7 +139,7 @@ function SyllabusDetail({
         </div>
         <Donut
           tally={tally(records)}
-          size={DONUT_PANEL}
+          size={DONUT_SIZE}
           value={String(records.length)}
           label="次"
         />

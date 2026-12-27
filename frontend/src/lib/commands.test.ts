@@ -43,8 +43,20 @@ describe('parseQuery — file 前缀切模式', () => {
 })
 
 describe('matchCommands', () => {
-  test('助记串只中它自己那条 —— zl 是总览，不是整理', () => {
-    assert.deepEqual(labels('zl'), ['总览'])
+  test('zl 只中总览', () => {
+    assert.deepEqual(
+      find('zl').map((c) => c.id),
+      ['tab.overview'],
+    )
+  })
+
+  test('记分打开表单，不切 tab', () => {
+    for (const q of ['记分', 'jf', 'score']) {
+      assert.deepEqual(
+        find(q).map((c) => c.intent),
+        [{ form: 'score' }],
+      )
+    }
   })
 
   test('中文标签直接搜得到', () => {

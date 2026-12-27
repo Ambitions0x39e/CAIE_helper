@@ -1,7 +1,7 @@
 """The macOS menu bar.
 
 Built here rather than through pywebview's `Menu`: its items take no key
-equivalent, and ⌘, / ⌘1–4 are most of what a menu bar is for. pywebview only
+equivalent, and ⌘, / ⌘1–5 are most of what a menu bar is for. pywebview only
 rebuilds the bar when a window carries a `menu` of its own, so the one set here
 stays.
 
@@ -172,10 +172,13 @@ def install(window: webview.Window) -> None:
                 ("进入全屏幕", "fullScreen:", "f", _CMD | _CTRL),
             ]),
             _menu("前往", [
-                ("下载", page("tab.download"), "1", _CMD),
-                ("管理", page("tab.manage"), "2", _CMD),
-                ("练习", page("tab.practice"), "3", _CMD),
-                ("批改", page("tab.mark"), "4", _CMD),
+                ("总览", page("tab.overview"), "1", _CMD),
+                ("下载", page("tab.download"), "2", _CMD),
+                ("管理", page("tab.manage"), "3", _CMD),
+                ("练习", page("tab.practice"), "4", _CMD),
+                ("批改", page("tab.mark"), "5", _CMD),
+                None,
+                ("记分", page("act.score"), "", 0),
             ]),
             window_menu,
             help_menu,

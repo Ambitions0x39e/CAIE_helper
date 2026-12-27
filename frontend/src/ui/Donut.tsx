@@ -69,7 +69,7 @@ export function Donut({
       {value && (
         <div className="absolute inset-0 flex flex-col items-center justify-center">
           <span
-            className="font-medium tabular-nums leading-none"
+            className="font-semibold tabular-nums leading-none tracking-[-0.022em]"
             style={{ fontSize: size * 0.22 }}
           >
             {value}

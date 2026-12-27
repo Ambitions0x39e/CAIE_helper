@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { Download, LayoutGrid, Pencil, Settings, Target } from 'lucide-react'
+import { Download, House, LayoutGrid, Pencil, Settings, Target } from 'lucide-react'
 import { BRIDGE_ABSENT, bridge } from './lib/bridge'
 import { COMMANDS, type Intent } from './lib/commands'
-import { SittingHost, closeSitting } from './sitting/host'
+import { SittingHost, closeSitting, openScoreForm } from './sitting/host'
 import { DownloadTab } from './tabs/download'
 import { ManageTab } from './tabs/manage'
 import { MarkTab } from './tabs/mark'
+import { OverviewTab } from './tabs/overview'
 import { PracticeTab } from './tabs/practice'
 import { SettingsTab } from './tabs/settings'
 import { CommandPalette } from './ui/CommandPalette'
@@ -15,6 +16,7 @@ import { PushTrack } from './ui/PushTrack'
 import { ToastHost } from './ui/Toast'
 
 const TABS = [
+  { id: 'overview', label: '总览', Icon: House },
   { id: 'download', label: '下载', Icon: Download },
   { id: 'manage', label: '管理', Icon: LayoutGrid },
   { id: 'practice', label: '练习', Icon: Target },
@@ -31,7 +33,7 @@ declare global {
 }
 
 export default function App() {
-  const [tab, setTab] = useState<TabId>('download')
+  const [tab, setTab] = useState<TabId>('overview')
   const [dir, setDir] = useState(1)
   const [connected, setConnected] = useState<boolean | null>(null)
   const [palette, setPalette] = useState(false)
@@ -56,6 +58,10 @@ export default function App() {
   const run = (next: Intent) => {
     if (next.open !== undefined) {
       openPreview(next.open, 'qp')
+      return
+    }
+    if (next.form === 'score') {
+      openScoreForm()
       return
     }
     if (next.tab !== undefined) go(next.tab)
@@ -106,7 +112,7 @@ export default function App() {
     <div className="flex h-screen overflow-hidden bg-chrome text-body text-ink">
       {/* One entry is one square: icon and label are a single group, centred
           together. 设置 sits at the far end — it is the app's own settings,
-          not a fourth destination alongside the three. */}
+          not one more destination alongside the others. */}
       <nav className="flex shrink-0 flex-col items-center gap-2 border-r border-hairline px-2.5 pt-[calc(var(--titlebar)+0.75rem)] pb-3">
         {TABS.map((t, i) => (
           <button
@@ -147,7 +153,9 @@ export default function App() {
           )}
 
           <PushTrack step={index} dir={dir}>
-            {tab === 'download' ? (
+            {tab === 'overview' ? (
+              <OverviewTab navigate={run} />
+            ) : tab === 'download' ? (
               <DownloadTab intent={intent} onConsumed={consumed} />
             ) : tab === 'manage' ? (
               <ManageTab intent={intent} onConsumed={consumed} />

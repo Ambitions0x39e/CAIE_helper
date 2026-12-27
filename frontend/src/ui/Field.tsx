@@ -1,4 +1,4 @@
-import type { InputHTMLAttributes } from 'react'
+import type { ComponentProps } from 'react'
 
 /** A labelled text input, with the label above.
  *
@@ -7,7 +7,7 @@ import type { InputHTMLAttributes } from 'react'
 export function Field({
   label,
   ...input
-}: { label: string } & InputHTMLAttributes<HTMLInputElement>) {
+}: { label: string } & ComponentProps<'input'>) {
   return (
     <label className="block">
       <span className="block text-caption text-muted">{label}</span>

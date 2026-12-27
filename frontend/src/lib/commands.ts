@@ -1,6 +1,6 @@
 import type { DownloadSource, PaperRecord } from './types'
 
-export type TabId = 'download' | 'manage' | 'practice' | 'mark' | 'settings'
+export type TabId = 'overview' | 'download' | 'manage' | 'practice' | 'mark' | 'settings'
 
 /** Where a command lands you.
  *
@@ -8,8 +8,8 @@ export type TabId = 'download' | 'manage' | 'practice' | 'mark' | 'settings'
  * is no field here a delete, a send or a grading run could hide in, so PRD
  * F1.4 holds by construction rather than by review.
  *
- * `open` is the one destination that is not a page — F1.3 asks that a paper
- * found in the palette opens its PDF — and it is still just an id.
+ * `open` and `form` are the destinations that are not a page — F1.3 asks that a
+ * paper found in the palette opens its PDF — and they are still just names.
  */
 export interface Intent {
   tab?: TabId
@@ -22,6 +22,8 @@ export interface Intent {
   param?: string
   /** A paper id to show in the PDF preview. */
   open?: string
+  /** A form to show over whatever is on screen. */
+  form?: 'score'
 }
 
 export interface Command {
@@ -39,18 +41,20 @@ export interface Command {
 export const COMMANDS: readonly Command[] = [
   // 切 tab —— 批改 gets only this one entry. The three steps are a flow, and a
   // flow should not be entered from the middle.
+  { id: 'tab.overview', group: '切换', label: '总览', keys: ['overview', 'stats', 'zl'], intent: { tab: 'overview' } },
   { id: 'tab.download', group: '切换', label: '下载', keys: ['dl', 'download', 'xz'], intent: { tab: 'download' } },
   { id: 'tab.manage', group: '切换', label: '管理', keys: ['manage', 'papers', 'gl'], intent: { tab: 'manage' } },
   { id: 'tab.practice', group: '切换', label: '练习', keys: ['practice', 'drill', 'lx'], intent: { tab: 'practice' } },
   { id: 'tab.mark', group: '切换', label: '批改', keys: ['mark', 'grade', 'pg'], intent: { tab: 'mark' } },
   { id: 'tab.settings', group: '切换', label: '设置', keys: ['settings', 'prefs', 'sz'], intent: { tab: 'settings' } },
 
+  { id: 'act.score', group: '总览', label: '记分', keys: ['score', 'jf'], intent: { form: 'score' } },
+
   { id: 'dl.request', group: '下载', label: '按考季查询', keys: ['session', 'query', 'kj'], intent: { tab: 'download', view: 'request' } },
   { id: 'dl.byid', group: '下载', label: '按 ID 下载', keys: ['id'], intent: { tab: 'download', view: 'by_id' } },
   { id: 'dl.gt', group: '下载', label: '分数线', keys: ['gt', 'threshold'], intent: { tab: 'download', view: 'gt' } },
   { id: 'dl.preview', group: '下载', label: '仅预览', keys: ['preview', 'yl'], intent: { tab: 'download', view: 'preview' } },
 
-  { id: 'mg.overview', group: '管理', label: '总览', keys: ['overview', 'stats', 'zl'], intent: { tab: 'manage', view: 'overview' } },
   { id: 'mg.organize', group: '管理', label: '整理', keys: ['organize', 'files'], intent: { tab: 'manage', view: 'organize' } },
   { id: 'mg.icons', group: '管理', label: '图标视图', keys: ['icons', 'grid', 'tb'], intent: { tab: 'manage', view: 'organize', sub: 'icons' } },
   { id: 'mg.detail', group: '管理', label: '详细信息', keys: ['detail', 'list', 'lb'], intent: { tab: 'manage', view: 'organize', sub: 'detail' } },

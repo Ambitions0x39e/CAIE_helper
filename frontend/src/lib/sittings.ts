@@ -73,6 +73,8 @@ export function gradedAs(all: readonly Sitting[], exportId: string): Sitting | n
   return all.filter((s) => s.source === exportId).sort(byDone).at(-1) ?? null
 }
 
+export const pct = (value: number) => `${value.toFixed(1)}%`
+
 /** The calendar day of a moment where the user is, as `"2026-10-01"`. */
 export function localDay(iso: string): string {
   const d = new Date(iso)
