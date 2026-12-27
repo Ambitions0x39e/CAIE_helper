@@ -6,7 +6,6 @@ import { localDay, pct, tally } from '../../lib/sittings'
 import type { Sitting, Trend, WeakTopic } from '../../lib/types'
 import { openSitting } from '../../sitting/host'
 import { BackButton } from '../../ui/BackButton'
-import { Button } from '../../ui/Button'
 import { Donut } from '../../ui/Donut'
 import { SegmentedStrip } from '../../ui/SegmentedStrip'
 import { notify } from '../../ui/Toast'
@@ -70,15 +69,13 @@ function WeakTopics({
       <div className="text-section font-semibold">弱项</div>
       <div>
         {topics.map((t) => (
-          <div key={t.topic_id} className="flex items-center gap-3 py-1">
-            <div className="flex min-w-0 flex-1 items-baseline gap-2">
-              <span className="truncate">{t.topic_name ?? t.topic_id}</span>
-              <span className="shrink-0 text-caption text-muted tabular-nums">
-                丢 {pct(t.loss_rate * 100)}
-              </span>
-            </div>
-            <Button
-              className="shrink-0"
+          <div key={t.topic_id} className="flex items-baseline gap-2">
+            <span className="truncate">{t.topic_name}</span>
+            <span className="shrink-0 text-caption text-muted tabular-nums">
+              丢 {pct(t.loss_rate * 100)}
+            </span>
+            <button
+              className="ml-auto shrink-0 px-2 py-1 text-caption text-muted hover:text-ink"
               onClick={() =>
                 navigate({
                   tab: 'practice',
@@ -88,7 +85,7 @@ function WeakTopics({
               }
             >
               练这个
-            </Button>
+            </button>
           </div>
         ))}
       </div>
@@ -96,9 +93,9 @@ function WeakTopics({
   )
 }
 
-/** The tutor's note on one component. Takes the height the chart leaves and
- * scrolls inside it, so a long note never lengthens the page. Nothing at all
- * until one exists. */
+/** The tutor's note on one component, at its full length: the column it is in
+ * scrolls, and a second scroller inside that one would hold the wheel. Nothing
+ * at all until one exists. */
 function TutorNote({ syllabusId, component }: { syllabusId: string; component: string }) {
   const [note, setNote] = useState<string | null>(null)
 
@@ -113,9 +110,9 @@ function TutorNote({ syllabusId, component }: { syllabusId: string; component: s
   if (topics.length === 0) return null
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 border-t border-hairline pt-4">
-      <div className="shrink-0 text-section font-semibold">导师笔记</div>
-      <ul className="selectable min-h-0 flex-1 list-disc space-y-1.5 overflow-y-auto pl-5 text-body">
+    <div className="shrink-0 space-y-2 border-t border-hairline pt-4">
+      <div className="text-section font-semibold">导师笔记</div>
+      <ul className="selectable list-disc space-y-1.5 pl-5 text-body">
         {topics.map((t, i) => (
           <li key={i}>
             {t.topic}
@@ -195,9 +192,8 @@ export function SyllabusDetail({
   const trend = useTrend(attempts)
 
   return (
-    // Sized to the panel rather than to its content, so the marks scroll
-    // inside their own column and the header, the filter and the chart stay
-    // where they are.
+    // Sized to the panel rather than to its content, so each column scrolls by
+    // itself and the header and the filter stay where they are.
     <div className="flex h-full flex-col gap-5">
       <div className="flex shrink-0 items-center gap-3">
         <BackButton onClick={onClose} />
@@ -229,7 +225,8 @@ export function SyllabusDetail({
       {/* Two to one, the marks on the narrow side. With nothing to show the wide
           side is empty and steps aside for them. */}
       <div className="flex min-h-0 flex-1 gap-8">
-        <div className="flex min-h-0 min-w-0 flex-[2_1_0%] flex-col gap-5 empty:hidden">
+        {/* The padding leaves room for the focus ring of a button at the edge. */}
+        <div className="flex min-h-0 min-w-0 flex-[2_1_0%] flex-col gap-5 overflow-y-auto pr-1 [scrollbar-gutter:stable] empty:hidden">
           {/* No heading: the strip above already names what is being plotted. */}
           {attempts.length >= MIN_FOR_TREND && (
             <div className="shrink-0 space-y-2 border-t border-hairline pt-4">

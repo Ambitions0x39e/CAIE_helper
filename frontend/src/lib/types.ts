@@ -72,7 +72,7 @@ export interface MistakeRecord {
 /** One of `weak_topics`. */
 export interface WeakTopic {
   topic_id: string
-  topic_name: string | null
+  topic_name: string
   /** The share of its marks lost, 0 to 1. */
   loss_rate: number
 }

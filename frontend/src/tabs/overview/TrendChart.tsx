@@ -45,8 +45,10 @@ export function ProgressLine({ trend }: { trend: Trend }) {
   )
 }
 
-/** Roughly what the readout occupies, for keeping it inside the chart. */
-const CARD = { halfW: 92, h: 44 + GRADE_LINES.length * 14 }
+/** At least what the readout occupies, for keeping it inside the chart: the
+ * column around it scrolls, and what reaches past its side is cut off or makes
+ * it scroll sideways. */
+const CARD = { halfW: 108, h: 44 + GRADE_LINES.length * 14 }
 
 /** A plotted sitting: its record, where it sits on the grade scale, and the
  * boundaries that put it there. */

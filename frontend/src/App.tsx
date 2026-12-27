@@ -70,7 +70,11 @@ export default function App() {
     if (next.tab !== undefined) go(next.tab)
     // A bare tab switch has nothing for the tab to act on, so it leaves no
     // intent behind to go stale.
-    const detailed = next.view !== undefined || next.sub !== undefined || next.param !== undefined
+    const detailed =
+      next.view !== undefined ||
+      next.sub !== undefined ||
+      next.param !== undefined ||
+      next.practice !== undefined
     setIntent(detailed ? next : null)
   }
 

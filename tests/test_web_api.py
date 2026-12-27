@@ -1081,6 +1081,20 @@ def test_a_topic_with_nothing_lost_is_not_weak(api: Api) -> None:
     assert [t["topic_id"] for t in api.weak_topics("9701", "2")] == ["2"]
 
 
+def test_a_topic_the_syllabus_does_not_list_takes_no_place(api: Api) -> None:
+    """The grader can answer with an id of its own: it is stored without a
+    name, and 专项练习 has nothing to tick for it."""
+    unlisted = _attempt("Q1", "99", 0).model_copy(update={"topic_name": None})
+    api._attempts.save_all([
+        unlisted,
+        _attempt("Q2", "2", 0),
+        _attempt("Q3", "3", 1),
+        _attempt("Q4", "4", 2),
+    ])
+
+    assert [t["topic_id"] for t in api.weak_topics("9701", "2")] == ["2", "3", "4"]
+
+
 def test_a_component_with_no_attempts_has_none(api: Api) -> None:
     assert api.weak_topics("9701", "2") == []
 

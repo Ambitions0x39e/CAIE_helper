@@ -7,6 +7,7 @@ import { read, write } from '../../lib/commands'
 import type { DownloadSource } from '../../lib/types'
 import { BackButton } from '../../ui/BackButton'
 import { notify } from '../../ui/Toast'
+import { why } from '../mark/run'
 
 interface Images {
   question: string[]
@@ -228,22 +229,28 @@ export function QuestionView({
     let live = true
     const token = String(++previewCount)
     void (async () => {
-      const a = await api()
-      const r = await (preview
-        ? a.preview_paper(paperId, token, preview)
-        : a.paper_questions(paperId))
-      if (!live) return
-      if (!r.success) {
-        notify('bad', r.error ?? '打开失败')
+      try {
+        const a = await api()
+        const r = await (preview
+          ? a.preview_paper(paperId, token, preview)
+          : a.paper_questions(paperId))
+        if (!live) return
+        if (!r.success) {
+          notify('bad', r.error ?? '打开失败')
+          onClose()
+          return
+        }
+        setQuestions(r.questions)
+        setHasMs(r.has_ms)
+        const found = initial === undefined || r.questions.includes(initial)
+        // Said, or the first question would pass for the one asked for.
+        if (!found) notify('bad', `找不到 ${initial}`)
+        setCurrent((found && initial) || r.questions[0])
+      } catch (err) {
+        if (!live) return
+        notify('bad', `打开失败：${why(err)}`)
         onClose()
-        return
       }
-      setQuestions(r.questions)
-      setHasMs(r.has_ms)
-      const found = initial === undefined || r.questions.includes(initial)
-      // Said, or the first question would pass for the one asked for.
-      if (!found) notify('bad', `找不到 ${initial}`)
-      setCurrent((found && initial) || r.questions[0])
     })()
     return () => {
       live = false
@@ -260,13 +267,17 @@ export function QuestionView({
     setImages(null)
     setRevealed(false)
     void (async () => {
-      const a = await api()
-      const r = await (preview
-        ? a.preview_question_images(current)
-        : a.paper_question_images(paperId, current))
-      if (!live) return
-      if (r.success) setImages(r)
-      else notify('bad', r.error ?? '打开失败')
+      try {
+        const a = await api()
+        const r = await (preview
+          ? a.preview_question_images(current)
+          : a.paper_question_images(paperId, current))
+        if (!live) return
+        if (r.success) setImages(r)
+        else notify('bad', r.error ?? '打开失败')
+      } catch (err) {
+        if (live) notify('bad', `打开失败：${why(err)}`)
+      }
     })()
     return () => {
       live = false

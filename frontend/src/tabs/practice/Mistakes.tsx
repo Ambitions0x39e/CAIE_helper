@@ -123,16 +123,18 @@ export function Mistakes({ intent }: { intent?: Intent | null }) {
 
   useEffect(() => {
     load()
+    let live = true
     api()
       .then((a) => a.papers())
-      .then((list) =>
-        setPapers(
-          new Map(
-            list.filter((p) => p.qp_path).map((p) => [p.paper_id.toLowerCase(), p.paper_id]),
-          ),
-        ),
-      )
-      .catch((err) => notify('bad', `读不了卷子：${why(err)}`))
+      .then((list) => {
+        if (!live) return
+        const openable = list.filter((p) => p.qp_path)
+        setPapers(new Map(openable.map((p) => [p.paper_id.toLowerCase(), p.paper_id])))
+      })
+      .catch((err) => live && notify('bad', `读不了卷子：${why(err)}`))
+    return () => {
+      live = false
+    }
   }, [])
 
   // Arriving from the palette: `sub` picks the grouping, `param` is a topic

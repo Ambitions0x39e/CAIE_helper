@@ -122,9 +122,13 @@ def weak_topics(
 ) -> list[TopicStat]:
     """The three topics losing the largest share of their marks, worst first.
 
-    Losses under no topic are left out: there is no such topic to practise.
+    Losses under no topic, or under an id the syllabus does not list (stored
+    without a name), are left out: there is no such topic to practise.
     """
     profile = component_profile(records, subject_id, component)
     if profile is None:
         return []
-    return [t for t in profile.topics if t.topic_id and t.loss_rate > 0][:3]
+    return [
+        t for t in profile.topics
+        if t.topic_id and t.topic_name and t.loss_rate > 0
+    ][:3]
