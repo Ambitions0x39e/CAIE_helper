@@ -16,9 +16,9 @@ export function Block({
   return (
     <section className="space-y-2 border-t border-hairline py-5 first:border-t-0 first:pt-0">
       <div className="flex items-baseline gap-2">
-        <h2 className="text-section font-semibold">{title}</h2>
+        <h2 className="text-subhead font-semibold">{title}</h2>
         {count !== undefined && (
-          <span className="text-caption text-muted tabular-nums">{count}</span>
+          <span className="text-caption text-faint tabular-nums">{count}</span>
         )}
         {action && <div className="ml-auto">{action}</div>}
       </div>

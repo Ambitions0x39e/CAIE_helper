@@ -77,14 +77,12 @@ export function McqStep({ analysis, run }: { analysis: Analysis; run: Run }) {
 
   return (
     <div className="space-y-5">
-      <div className="text-section font-semibold">识别与批改</div>
-
       <div className="flex flex-wrap items-center gap-2">
         <Button onClick={pick}>选择批注过的 QP</Button>
         <span className="min-w-0 flex-1 truncate text-caption text-muted">
           {qpPath ? (qpPath.split(/[\\/]/).pop() ?? '') : '未选择文件'}
         </span>
-        <Button tone="accent" onClick={detect} disabled={busy || !qpPath}>
+        <Button tone={hasDetection ? 'neutral' : 'accent'} onClick={detect} disabled={busy || !qpPath}>
           识别答案
         </Button>
       </div>
@@ -100,21 +98,27 @@ export function McqStep({ analysis, run }: { analysis: Analysis; run: Run }) {
               />
             )}
             <div className="ml-auto flex items-center gap-2">
-              <Button onClick={score}>打分</Button>
+              <Button tone={scored ? 'neutral' : 'accent'} onClick={score}>
+                打分
+              </Button>
               <TextInput
                 value={paperId}
                 onChange={(v) => patchMcq({ paperId: v })}
                 placeholder="卷号"
                 className="w-44"
               />
-              <Button tone="accent" onClick={confirm} disabled={run.confirming || !paperId || !scored}>
+              <Button
+                tone={scored ? 'accent' : 'neutral'}
+                onClick={confirm}
+                disabled={run.confirming || !paperId || !scored}
+              >
                 记录分数
               </Button>
             </div>
           </div>
 
           <div
-            className="grid gap-1.5 border-t border-hairline pt-5"
+            className="grid gap-x-5"
             style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(7.5rem, 1fr))' }}
           >
             {questionIds.map((q) => {
@@ -123,8 +127,7 @@ export function McqStep({ analysis, run }: { analysis: Analysis; run: Run }) {
               return (
                 <div
                   key={q}
-                  className={`flex items-center gap-1.5 rounded-ui p-1.5
-                    ${right === true ? 'bg-ok/10' : right === false ? 'bg-bad/10' : ''}`}
+                  className="flex h-10 items-center gap-1.5 border-t border-hairline"
                 >
                   <span className="w-8 shrink-0 text-caption tabular-nums text-muted">{q}</span>
                   <input
@@ -134,13 +137,13 @@ export function McqStep({ analysis, run }: { analysis: Analysis; run: Run }) {
                     onChange={(e) =>
                       patchMcq({ manual: { ...manual, [q]: e.target.value.toUpperCase() } })
                     }
-                    className={`selectable w-8 rounded border border-hairline bg-raised px-1 py-0.5
+                    className={`selectable w-8 rounded border border-hairline bg-transparent px-1 py-0.5
                                 text-center text-body uppercase ${mine ? 'text-ink' : 'text-faint'}`}
                   />
                   {scored && (
                     <span
                       className={`ml-auto text-caption tabular-nums ${
-                        right ? 'text-ok' : 'text-bad'
+                        right ? 'text-faint' : 'font-semibold text-bad'
                       }`}
                       title={right ? '' : `正确答案 ${answerKey[q]}`}
                     >

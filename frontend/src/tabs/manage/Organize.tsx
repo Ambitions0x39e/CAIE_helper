@@ -15,7 +15,13 @@ import { motion } from 'motion/react'
 import { api } from '../../lib/bridge'
 import type { Intent } from '../../lib/commands'
 import { useKept } from '../../lib/kept'
-import { PAPER_ORDERS, type PaperOrder, groupBySyllabus, subjectGlyph } from '../../lib/papers'
+import {
+  PAPER_ORDERS,
+  type PaperOrder,
+  groupBySyllabus,
+  subjectGlyph,
+  syllabusIdOf,
+} from '../../lib/papers'
 import { ringOffsets } from '../../lib/ring'
 import { latestOf, localDay, pct, practisedIn, sittingsOf } from '../../lib/sittings'
 import type { ExportRecord, PaperRecord, Sitting, SyllabusConfig } from '../../lib/types'
@@ -25,10 +31,13 @@ import { PastSittings } from '../../sitting/PastSittings'
 import { BackButton } from '../../ui/BackButton'
 import { Button } from '../../ui/Button'
 import { PaperGlyph } from '../../ui/Glyph'
+import { Menu } from '../../ui/Menu'
 import { SETTLE_FAST } from '../../ui/motion'
 import { Overlay } from '../../ui/Overlay'
 import { openPreview } from '../../ui/PdfPreview'
+import { COLUMN, ROW } from '../../ui/row'
 import { SegmentedStrip } from '../../ui/SegmentedStrip'
+import { Section } from '../../ui/Section'
 import { notify } from '../../ui/Toast'
 import { patch, why } from '../mark/run'
 import { QuestionView } from './QuestionView'
@@ -44,6 +53,10 @@ const ORDERS = [
   { id: 'component', label: 'Component' },
   { id: 'season', label: '季节' },
 ] as const satisfies readonly { id: PaperOrder; label: string }[]
+
+/** The two columns 详细信息 has beside the percentage. */
+const DAY = 'w-20 shrink-0 text-right'
+const MARKS = 'w-16 shrink-0 text-right'
 
 /** What one paper can be made to do. The same list whether they are laid out
  * as circles over the icon or as buttons at the end of a row. `from` is the
@@ -348,12 +361,12 @@ export function Organize({
       ) : (
         <DetailList
           shown={rows}
+          names={names}
           latest={latest}
           onSelect={(id, rect) => {
             setOrigin(rect)
             setSelected(id)
           }}
-          selected={selected}
           actionsOf={actionsOf}
         />
       )}
@@ -383,8 +396,8 @@ export function Organize({
   )
 }
 
-/** The heading a subject's icons sit under: its code and name at the left, and
- * the chevron that folds the subject away at the far end. */
+/** The heading a subject's icons sit under: its name and code at the left, how
+ * many there are and the chevron that folds them away at the far end. */
 function SubjectHeading({
   code,
   name,
@@ -400,13 +413,13 @@ function SubjectHeading({
 }) {
   return (
     <div className="flex items-baseline gap-2">
-      <span className="text-section font-semibold tabular-nums">{code}</span>
-      {name && <span className="text-caption text-muted">{name}</span>}
-      <span className="text-caption text-muted tabular-nums">{count}</span>
+      <h2 className="text-subhead font-semibold">{name ?? code}</h2>
+      {name && <span className="text-caption text-faint tabular-nums">{code}</span>}
+      <span className="ml-auto text-caption text-faint tabular-nums">{count}</span>
       <button
         onClick={onToggle}
         title={folded ? '展开' : '收起'}
-        className="ml-auto flex size-5 shrink-0 items-center justify-center self-center rounded-ui
+        className="flex size-5 shrink-0 items-center justify-center self-center rounded-ui
                    text-muted hover:bg-raised hover:text-ink"
       >
         <ChevronDown
@@ -441,7 +454,7 @@ function IconCell({
 }) {
   const [open, setOpen] = useState(false)
   // Unread is neither sat nor unsat.
-  const tone = latest === undefined ? 'text-ink' : latest ? 'text-ok' : 'text-muted'
+  const tone = latest === undefined ? 'text-muted' : latest ? 'text-accent' : 'text-faint'
   // Seven do not fit the square, and the QP's preview switches to the MS.
   const offered = paper.qp_path ? actions.filter((a) => a.key !== 'ms') : actions
   const ring = ringOffsets(offered.length, RING_SPACING)
@@ -492,7 +505,7 @@ function IconCell({
       </div>
       <div className="mt-0.5 text-center text-body tabular-nums">{paper.paper_id}</div>
       {/* The space keeps the line's height, so every cell is as tall. */}
-      <div className="text-center text-caption tabular-nums text-ink">
+      <div className="text-center text-caption tabular-nums text-muted">
         {latest ? `${Math.round(latest.percentage)}%` : '\u00a0'}
       </div>
     </div>
@@ -501,75 +514,68 @@ function IconCell({
 
 function DetailList({
   shown,
+  names,
   latest,
-  selected,
   onSelect,
   actionsOf,
 }: {
   shown: PaperRecord[]
+  names: ReadonlyMap<string, string>
   latest: ReadonlyMap<string, Sitting | null | undefined>
-  selected: string | null
   onSelect: (id: string, from: DOMRect) => void
   actionsOf: (p: PaperRecord) => Action[]
 }) {
   return (
-    <div className="overflow-x-auto border-t border-hairline pt-3">
-      <table className="w-full border-collapse text-body">
-        <thead>
-          <tr className="text-caption text-muted">
-            <th className="px-2 py-1.5 text-left font-normal">Paper ID</th>
-            <th className="px-2 py-1.5 text-left font-normal">分数</th>
-            <th className="px-2 py-1.5 text-left font-normal">%</th>
-            <th className="px-2 py-1.5 text-left font-normal">日期</th>
-            <th aria-label="操作" />
-          </tr>
-        </thead>
-        <tbody>
-          {shown.map((p) => {
-            const last = latest.get(p.paper_id)
-            return (
-              <tr
-                key={p.paper_id}
-                onClick={(e) => onSelect(p.paper_id, e.currentTarget.getBoundingClientRect())}
-                className={`group cursor-default hover:bg-raised
-                            ${selected === p.paper_id ? 'bg-raised' : ''}`}
-              >
-                <td className="px-2 py-1 tabular-nums">{p.paper_id}</td>
-                <td className="px-2 py-1 tabular-nums">
-                  {last && `${last.score_raw}/${last.score_total}`}
-                </td>
-                <td className="px-2 py-1 tabular-nums">
-                  {last && pct(last.percentage)}
-                </td>
-                <td className="px-2 py-1 text-caption text-muted tabular-nums">
-                  {last && localDay(last.done_at)}
-                </td>
-                <td className="px-2 py-1">
-                  <div className="flex justify-end opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
-                    {actionsOf(p).map((a) => (
-                      <button
-                        key={a.key}
-                        title={a.label}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          a.run(e.currentTarget.getBoundingClientRect())
-                        }}
-                        className={`flex size-7 items-center justify-center rounded-ui
-                                    hover:bg-hairline ${a.danger ? 'text-bad' : 'text-accent'}`}
-                      >
-                        <a.Icon className="size-4" aria-hidden />
-                      </button>
-                    ))}
-                  </div>
-                </td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
+    <div>
+      <div className="flex h-8 items-baseline justify-end gap-4 text-caption text-muted">
+        <span className={DAY}>日期</span>
+        <span className={MARKS}>分数</span>
+        <span className={COLUMN}>%</span>
+      </div>
+      {shown.map((p) => {
+        const last = latest.get(p.paper_id)
+        return (
+          <div
+            key={p.paper_id}
+            onClick={(e) => onSelect(p.paper_id, e.currentTarget.getBoundingClientRect())}
+            className={`group ${ROW}`}
+          >
+            <span className="w-28 shrink-0">{p.paper_id}</span>
+            <span className="min-w-0 flex-1 truncate text-caption text-faint">
+              {names.get(syllabusIdOf(p.paper_id))}
+            </span>
+            <div className="flex shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+              {actionsOf(p).map((a) => (
+                <button
+                  key={a.key}
+                  title={a.label}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    a.run(e.currentTarget.getBoundingClientRect())
+                  }}
+                  className={`flex size-7 items-center justify-center rounded-ui
+                              hover:bg-hairline ${a.danger ? 'text-bad' : 'text-accent'}`}
+                >
+                  <a.Icon className="size-4" aria-hidden />
+                </button>
+              ))}
+            </div>
+            <span className={`${DAY} text-caption text-muted`}>
+              {last && localDay(last.done_at)}
+            </span>
+            <span className={`${MARKS} text-muted`}>
+              {last && `${last.score_raw}/${last.score_total}`}
+            </span>
+            <span className={COLUMN}>{last && pct(last.percentage)}</span>
+          </div>
+        )
+      })}
     </div>
   )
 }
+
+/** The actions a paper's page keeps behind `···`. */
+const BEHIND: ReadonlySet<string> = new Set(['gn', 'del'])
 
 /** One paper, filling the content area: what is on record and what can be done
  * with it. */
@@ -611,16 +617,19 @@ function PaperDetail({
       <div className="flex flex-wrap items-center gap-3">
         <BackButton onClick={onClose} />
         <span className="text-section font-semibold tabular-nums">{paper.paper_id}</span>
-        <div className="ml-auto flex flex-wrap justify-end gap-2">
-          {actions.map((a) => (
-            <Button
-              key={a.key}
-              onClick={(e) => a.run(e.currentTarget.getBoundingClientRect())}
-              className={a.danger ? 'text-bad' : ''}
-            >
-              {a.label}
-            </Button>
-          ))}
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          {actions
+            .filter((a) => !BEHIND.has(a.key))
+            .map((a) => (
+              <Button
+                key={a.key}
+                tone={a.key === 'mark' ? 'accent' : 'neutral'}
+                onClick={(e) => a.run(e.currentTarget.getBoundingClientRect())}
+              >
+                {a.label}
+              </Button>
+            ))}
+          <Menu items={actions.filter((a) => BEHIND.has(a.key))} />
         </div>
       </div>
 
@@ -630,9 +639,9 @@ function PaperDetail({
       </div>
 
       {past.length > 0 && (
-        <div className="border-t border-hairline pt-3">
+        <Section title="作答记录" count={past.length}>
           <PastSittings list={past} onOpen={openSitting} />
-        </div>
+        </Section>
       )}
 
       <div className="space-y-1.5 border-t border-hairline pt-5">

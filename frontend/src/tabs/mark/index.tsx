@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { api } from '../../lib/bridge'
 import type { Intent } from '../../lib/commands'
 import { onJobEvent } from '../../lib/jobs'
+import { PageTabs } from '../../ui/PageTabs'
 import { PushTrack } from '../../ui/PushTrack'
-import { SegmentedStrip } from '../../ui/SegmentedStrip'
 import { notify } from '../../ui/Toast'
 import { GradeStep } from './GradeStep'
 import { McqStep } from './McqStep'
@@ -117,7 +117,7 @@ export function MarkTab({
 
   return (
     <div className="space-y-4">
-      <SegmentedStrip
+      <PageTabs
         items={STEPS.filter(
           // An MCQ paper has no third step of its own; a graded round does.
           (s) =>

@@ -29,6 +29,7 @@ import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
 import { Menu } from '../ui/Menu'
 import { openAnswer, openPreview } from '../ui/PdfPreview'
+import { ROW } from '../ui/row'
 import { TextInput } from '../ui/TextInput'
 import { notify } from '../ui/Toast'
 import { Block } from './Block'
@@ -39,9 +40,9 @@ import { group, keyOf, topicOf } from './questions'
 /** Boxes in the page header: plain text until pointed at. */
 const INLINE = 'selectable rounded-ui bg-transparent hover:bg-raised focus:bg-raised'
 
-/** Rows that open something. Pulled out by their own padding, so the text
- * lines up with the headings and the hover fill has room around it. */
-const ROW = '-mx-2 rounded-ui px-2 py-1 text-left hover:bg-raised'
+/** Questions named side by side, each opening its own marking. The padding is
+ * pulled back out, so the text lines up with the heading. */
+const CHIP = '-mx-2 rounded-ui px-2 py-1 text-left hover:bg-raised'
 
 /** The two groups the page is laid out in, side by side while they fit. */
 const WIDE = { flex: '2 1 32rem' }
@@ -280,7 +281,7 @@ function Loaded({
               typed={!questions.some((q) => q.editable)}
               change={change}
             />
-            <span className="text-section font-semibold">{pct(sitting.percentage)}</span>
+            <span className="text-section font-medium">{pct(sitting.percentage)}</span>
             <span className="text-caption text-muted">
               <Day sitting={sitting} change={change} />
               {topic && ` · ${topic}`}
@@ -327,15 +328,15 @@ function Loaded({
                         <button
                           onClick={() => show(q)}
                           aria-expanded={shown}
-                          className={`${ROW} flex w-[calc(100%+var(--spacing)*4)] items-baseline gap-3`}
+                          className={ROW}
                         >
-                          <span className="shrink-0 tabular-nums">
+                          <span className={`shrink-0 ${whole ? 'w-16' : ''}`}>
                             {whole ? q.question_id : `${q.paper_id} ${q.question_id}`}
                           </span>
                           <span className="min-w-0 flex-1 truncate text-caption text-muted">
                             {!shown && about.filter(Boolean).join(' · ')}
                           </span>
-                          <span className="shrink-0 tabular-nums">
+                          <span className="shrink-0">
                             {q.score}/{q.max_score}
                           </span>
                         </button>
@@ -385,7 +386,7 @@ function Loaded({
                             key={keyOf(q)}
                             onClick={() => show(q)}
                             aria-expanded={open === keyOf(q)}
-                            className={ROW}
+                            className={CHIP}
                           >
                             {q.question_id}{' '}
                             <span className="text-caption text-muted">{q.max_score}</span>
@@ -434,13 +435,13 @@ function Score({ sitting, typed, change }: { sitting: Sitting; typed: boolean; c
   )
   if (!typed) {
     return (
-      <span className="text-title font-semibold">
+      <span className="text-title font-medium">
         {sitting.score_raw}/{sitting.score_total}
       </span>
     )
   }
   return (
-    <span className="text-title font-semibold" {...group}>
+    <span className="text-title font-medium" {...group}>
       {['得分', '满分'].map((label, i) => (
         <span key={label}>
           {i > 0 && '/'}

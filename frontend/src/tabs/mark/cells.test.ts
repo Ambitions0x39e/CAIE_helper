@@ -1,7 +1,7 @@
 /** Run with `pnpm test` (node --test, no framework dependency). */
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { compareQuestionIds, compareResultKeys, questionOf, scoreBand } from './cells.ts'
+import { compareQuestionIds, compareResultKeys, questionOf, scoreTone } from './cells.ts'
 
 describe('compareQuestionIds', () => {
   test('puts the parts of a question together, in paper order', () => {
@@ -39,11 +39,11 @@ describe('resultKey', () => {
   })
 })
 
-describe('scoreBand', () => {
+describe('scoreTone', () => {
   test('separates full, partial, zero and not-yet-marked', () => {
-    assert.equal(scoreBand(6, 6), 'bg-ok/12')
-    assert.equal(scoreBand(4, 6), 'bg-warn/12')
-    assert.equal(scoreBand(0, 6), 'bg-bad/12')
-    assert.equal(scoreBand(null, 6), 'bg-raised')
+    assert.equal(scoreTone(6, 6), 'text-muted')
+    assert.equal(scoreTone(4, 6), 'text-ink')
+    assert.equal(scoreTone(0, 6), 'text-bad')
+    assert.equal(scoreTone(null, 6), 'text-muted')
   })
 })

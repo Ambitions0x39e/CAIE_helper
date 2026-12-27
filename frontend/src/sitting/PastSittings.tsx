@@ -1,5 +1,6 @@
 import { localDay, pct } from '../lib/sittings'
 import type { Sitting } from '../lib/types'
+import { COLUMN, ROW } from '../ui/row'
 
 /** Sittings of one paper or export, a line each. */
 export function PastSittings({
@@ -15,15 +16,16 @@ export function PastSittings({
         <button
           key={s.sitting_id}
           onClick={(e) => onOpen(s.sitting_id, e.currentTarget.getBoundingClientRect())}
-          className="-mx-2 flex w-[calc(100%+var(--spacing)*4)] items-baseline gap-3 rounded-ui px-2
-                     py-1 text-left tabular-nums hover:bg-raised"
+          className={ROW}
         >
-          <span className="text-caption text-muted">{localDay(s.done_at)}</span>
-          <span>
+          <span className="min-w-0 flex-1 text-caption text-muted">
+            {localDay(s.done_at)}
+            {s.partial && '，部分'}
+          </span>
+          <span className="text-muted">
             {s.score_raw}/{s.score_total}
           </span>
-          {s.partial && <span className="text-caption text-muted">部分</span>}
-          <span className="ml-auto">{pct(s.percentage)}</span>
+          <span className={COLUMN}>{pct(s.percentage)}</span>
         </button>
       ))}
     </div>

@@ -228,7 +228,7 @@ config has no in-app editor — `data/syllabus_config.json` is edited by hand.
 - `frontend/src/ui/` — the shared primitives. `Overlay` is the full-cover panel
   (portal + clip-path grow from the clicked rect); `PdfPreview` the paper reader
   built on it, one host at the app root, showing the PDF in the webview's own
-  viewer from a blob URL; `PageTabs` the pages inside a tab, underlined words on a rule;
+  viewer from a blob URL; `PageTabs` the pages inside a tab and 批改's steps, underlined words on a rule; `row.ts` the ruled line every list is made of;
   `SegmentedStrip` a choice about what a page shows; `PushTrack` the sliding
   track for steps (批改) and for going a level down (设置) — switching tabs or
   pages does not slide; `StepButton` the accent button that becomes a dot-and-line

@@ -109,9 +109,9 @@ export function Topics({ intent }: { intent?: Intent | null }) {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-end gap-2">
+      <div className="flex flex-wrap items-end gap-2">
         <Select
-          className="min-w-0 grow-[3] basis-0"
+          className="min-w-0 flex-[3_1_15rem]"
           label="科目"
           value={subject}
           onChange={(id) => {
@@ -124,7 +124,7 @@ export function Topics({ intent }: { intent?: Intent | null }) {
           )}
         />
         <Select
-          className="min-w-0 grow-[2] basis-0"
+          className="min-w-0 flex-[2_1_11rem]"
           label="卷子"
           value={component}
           onChange={(digit) => setChoice(choose(subject, digit))}
@@ -133,29 +133,28 @@ export function Topics({ intent }: { intent?: Intent | null }) {
             component,
           )}
         />
-      </div>
-
-      <div className="flex items-end gap-2">
-        <Select className="min-w-0 grow basis-0" label="从" value={fromYear} onChange={setFromYear} options={YEAR_OPTIONS} />
-        <Select
-          className="min-w-0 grow basis-0"
-          value={fromSeason}
-          onChange={(v) => setFromSeason(v as QuerySeason)}
-          options={SEASON_OPTIONS}
-        />
-        <Select className="min-w-0 grow basis-0" label="到" value={toYear} onChange={setToYear} options={YEAR_OPTIONS} />
-        <Select
-          className="min-w-0 grow basis-0"
-          value={toSeason}
-          onChange={(v) => setToSeason(v as QuerySeason)}
-          options={SEASON_OPTIONS}
-        />
+        <div className="flex flex-[2_1_25rem] items-end gap-2">
+          <Select className="min-w-0 grow basis-0" label="从" value={fromYear} onChange={setFromYear} options={YEAR_OPTIONS} />
+          <Select
+            className="min-w-0 grow basis-0"
+            value={fromSeason}
+            onChange={(v) => setFromSeason(v as QuerySeason)}
+            options={SEASON_OPTIONS}
+          />
+          <Select className="min-w-0 grow basis-0" label="到" value={toYear} onChange={setToYear} options={YEAR_OPTIONS} />
+          <Select
+            className="min-w-0 grow basis-0"
+            value={toSeason}
+            onChange={(v) => setToSeason(v as QuerySeason)}
+            options={SEASON_OPTIONS}
+          />
+        </div>
       </div>
 
       {current?.error && <div className="text-caption text-warn">{current.error}</div>}
       {topics && (
         <div
-          className="grid gap-x-5 gap-y-1.5 border-t border-hairline pt-5"
+          className="grid gap-x-5 gap-y-2.5 border-t border-hairline pt-5"
           style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(16rem, 1fr))' }}
         >
           {Object.entries(topics).map(([id, name]) => (
@@ -167,7 +166,7 @@ export function Topics({ intent }: { intent?: Intent | null }) {
                 disabled={busy}
               />
               <span>
-                {name} <span className="text-caption text-muted tabular-nums">{id}</span>
+                {name} <span className="text-caption text-faint tabular-nums">{id}</span>
               </span>
             </label>
           ))}

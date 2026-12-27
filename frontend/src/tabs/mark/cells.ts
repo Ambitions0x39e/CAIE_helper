@@ -9,8 +9,8 @@
  * so the window can be dragged narrow without the grid overflowing. */
 export const GRID_COLS = 'repeat(auto-fill, minmax(8.5rem, 1fr))'
 
-/** Two lines of type — question id above, marks below — plus the padding. */
-export const CELL_H = 'h-20'
+/** Three lines of type — question id, marks, topic — plus the padding. */
+export const CELL_H = 'h-21'
 
 /** Reading order for question ids, which is not the order they arrive in.
  *
@@ -29,12 +29,11 @@ export function compareQuestionIds(a: string, b: string): number {
   return a.localeCompare(b)
 }
 
-/** Fill by score band. `null` is a question with no mark on it. */
-export function scoreBand(got: number | null, max: number): string {
-  if (got === null) return 'bg-raised'
-  if (got >= max) return 'bg-ok/12'
-  if (got <= 0) return 'bg-bad/12'
-  return 'bg-warn/12'
+/** How a mark is written, so the ones that lost something stand out. `null` is a
+ * question with no mark on it. */
+export function scoreTone(got: number | null, max: number): string {
+  if (got === null || got >= max) return 'text-muted'
+  return got <= 0 ? 'text-bad' : 'text-ink'
 }
 
 /** A graded question's key: two papers can both have a `Q3a`. */

@@ -5,7 +5,7 @@ import { gradedAs } from '../../lib/sittings'
 import type { ExportRecord } from '../../lib/types'
 import { useSittings } from '../../lib/useSittings'
 import { openSitting } from '../../sitting/host'
-import { Button } from '../../ui/Button'
+import { LINE, LINE_ACTION } from '../../ui/row'
 import { notify } from '../../ui/Toast'
 import { abort, begin, why } from '../mark/run'
 
@@ -104,40 +104,48 @@ export function Exports({ navigate }: { navigate?: (intent: Intent) => void }) {
   }
 
   return (
-    <div className="border-t border-hairline pt-3">
+    <div className="*:first:border-t-0">
       {records.map((r) => {
         const graded = gradedAs(sittings ?? [], r.export_id)
         return (
-          <div
-            key={r.export_id}
-            className="group flex items-center gap-3 rounded-ui px-2 py-1.5 hover:bg-raised"
-          >
+          <div key={r.export_id} className={`group ${LINE} h-11 gap-1`}>
             <button
               onClick={(e) =>
                 graded &&
                 openSitting(graded.sitting_id, e.currentTarget.getBoundingClientRect())
               }
               disabled={!graded}
-              className="flex min-w-0 flex-1 items-center gap-3 text-left tabular-nums"
+              className="flex min-w-0 flex-1 items-baseline gap-3 text-left enabled:hover:text-accent"
             >
               <span className="min-w-0 truncate">{r.title}</span>
               <span className="shrink-0 text-caption text-muted">
-                {when(r.created_at)} · {r.question_count} 题
-                {sittings && ` · ${graded ? '已批改' : '未交回'}`}
+                {when(r.created_at)}，{r.question_count} 题
+                {sittings && `，${graded ? '已批改' : '未交回'}`}
               </span>
             </button>
-            <div className="flex shrink-0 gap-2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
-              <Button onClick={() => saveBlank(r.export_id)}>保存空白卷</Button>
+            <div className="flex shrink-0 gap-1 text-muted opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+              <button onClick={() => saveBlank(r.export_id)} className={LINE_ACTION}>
+                保存空白卷
+              </button>
               {mailReady && (
-                <Button onClick={() => sendToGoodNotes(r.export_id)}>发送到 GoodNotes</Button>
+                <button onClick={() => sendToGoodNotes(r.export_id)} className={LINE_ACTION}>
+                  发送到 GoodNotes
+                </button>
               )}
-              <Button onClick={() => exportAnswers(r.export_id)} disabled={!graded}>
+              <button
+                onClick={() => exportAnswers(r.export_id)}
+                disabled={!graded}
+                className={LINE_ACTION}
+              >
                 导出答案
-              </Button>
+              </button>
             </div>
-            <Button tone="accent" onClick={() => handBack(r, navigate)} className="shrink-0">
+            <button
+              onClick={() => handBack(r, navigate)}
+              className={`${LINE_ACTION} -mr-2.5 ${graded ? 'text-muted' : 'text-accent'}`}
+            >
               交回批改
-            </Button>
+            </button>
           </div>
         )
       })}

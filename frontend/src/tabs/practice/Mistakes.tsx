@@ -1,12 +1,15 @@
+import { ChevronRight } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../lib/bridge'
 import type { Intent } from '../../lib/commands'
 import { UNCLASSIFIED, topicKey } from '../../lib/mistakes'
-import { mainQuestion } from '../../lib/papers'
+import { mainQuestion, syllabusIdOf } from '../../lib/papers'
 import type { MistakeRecord } from '../../lib/types'
 import { notify } from '../../ui/Toast'
 import { Button } from '../../ui/Button'
 import { Overlay } from '../../ui/Overlay'
+import { ROW } from '../../ui/row'
+import { Section } from '../../ui/Section'
 import { SegmentedStrip } from '../../ui/SegmentedStrip'
 import { Select } from '../../ui/Select'
 import { QuestionView } from '../manage/QuestionView'
@@ -153,12 +156,20 @@ export function Mistakes({ intent }: { intent?: Intent | null }) {
     if (intent.param !== undefined) setKeys(new Set([intent.param]))
   }, [intent])
 
-  /** Every key present, sorted, with 未分类 last — it is a leftover bucket
-   * rather than a topic, so it sits at the end instead of wherever collation
-   * would put it. */
-  const allKeys = useMemo(() => {
-    const set = new Set((records ?? []).map(topicKey))
-    return [...set].sort((a, b) => {
+  /** Every topic present by its key, sorted, with 未分类 last — it is a leftover
+   * bucket rather than a topic, so it sits at the end instead of wherever
+   * collation would put it. */
+  const topics = useMemo(() => {
+    const seen = new Map<string, { subject: string; name: string; count: number }>()
+    for (const r of records ?? []) {
+      const key = topicKey(r)
+      seen.set(key, {
+        subject: syllabusIdOf(r.paper_id),
+        name: r.topic_name || UNCLASSIFIED,
+        count: (seen.get(key)?.count ?? 0) + 1,
+      })
+    }
+    return [...seen].sort(([a], [b]) => {
       const au = a.endsWith(UNCLASSIFIED)
       const bu = b.endsWith(UNCLASSIFIED)
       if (au !== bu) return au ? 1 : -1
@@ -253,7 +264,7 @@ export function Mistakes({ intent }: { intent?: Intent | null }) {
       <div className="flex flex-wrap items-center gap-3">
         <SegmentedStrip items={VIEWS} value={view} onChange={setView} />
         <span className="ml-auto text-caption text-muted tabular-nums">
-          已选 {picked.size} / {records.length} 题
+          {picked.size > 0 && `已选 ${picked.size} 题`}
         </span>
         <Button onClick={() => runExport((i) => api().then((a) => a.export_mistakes_csv(i)))}>
           导出 CSV
@@ -271,122 +282,140 @@ export function Mistakes({ intent }: { intent?: Intent | null }) {
         </Button>
       </div>
 
-      {allKeys.length > 1 && (
-        <div className="flex flex-wrap gap-1.5">
-          {allKeys.map((k) => (
-            <button
-              key={k}
-              onClick={() => toggleKey(k)}
-              aria-pressed={keys.has(k)}
-              className={`rounded-ui border border-hairline px-2 py-0.5 text-caption
-                          ${keys.has(k) ? 'bg-accent text-on-accent' : 'bg-panel text-muted hover:text-ink'}`}
-            >
-              {k}
-            </button>
-          ))}
-          {keys.size > 0 && (
-            <button
-              onClick={() => setKeys(new Set())}
-              className="px-2 py-0.5 text-caption text-faint hover:text-ink"
-            >
-              清除筛选
-            </button>
-          )}
-        </div>
-      )}
-
-      <div className="border-t border-hairline pt-3">
-        {groups.map(([key, rows]) => {
-          const lost = rows.reduce((s, [, r]) => s + (r.max_score - r.score), 0)
-          const open = openGroups.has(key)
-          const indices = rows.map(([i]) => i)
-          const allPicked = indices.every((i) => picked.has(i))
-          return (
-            <div key={key}>
-              <div className="flex w-full items-center gap-2 rounded-ui px-2 py-1.5 hover:bg-raised">
-                <input
-                  type="checkbox"
-                  checked={allPicked}
-                  onChange={(e) => setGroup(indices, e.target.checked)}
-                  aria-label="全选这一组"
-                />
-                <button
-                  onClick={() => toggleGroup(key)}
-                  aria-expanded={open}
-                  className="flex flex-1 items-baseline gap-2 text-left"
-                >
-                  <span className="text-caption text-faint">{open ? '▾' : '▸'}</span>
-                  <span className="font-semibold tabular-nums">{key}</span>
-                  <span className="text-caption text-muted tabular-nums">
-                    {rows.length} 题 · 丢 {lost} 分
-                  </span>
-                </button>
-              </div>
-              {open && (
-                <div className="pb-4 pl-5">
-                  <table className="w-full border-collapse text-body">
-                    <thead className="sr-only">
-                      <tr>
-                        <th />
-                        <th>题号</th>
-                        <th>得分</th>
-                        <th>{view === 'paper' ? 'Topic' : '卷号'}</th>
-                        <th>评语</th>
-                        <th>操作</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rows.map(([i, r]) => {
-                        const paperId = papers.get(r.paper_id.toLowerCase())
-                        return (
-                          <tr key={i} className="group align-baseline hover:bg-raised">
-                            <td className="w-8 px-2 py-1.5">
-                              <input
-                                type="checkbox"
-                                checked={picked.has(i)}
-                                onChange={() => toggleRow(i)}
-                              />
-                            </td>
-                            <td className="min-w-14 whitespace-nowrap px-2 py-1.5 tabular-nums">
-                              {r.question_id}
-                            </td>
-                            <td className="min-w-14 whitespace-nowrap px-2 py-1.5 tabular-nums">
-                              {r.score}/{r.max_score}
-                            </td>
-                            <td className="min-w-50 px-2 py-1.5 text-caption text-muted">
-                              {view === 'paper' ? (
-                                <TopicPicker record={r} onDone={load} />
-                              ) : (
-                                r.paper_id
-                              )}
-                            </td>
-                            <td className="selectable w-full px-2 py-1.5 text-caption text-muted">
-                              {r.comment}
-                            </td>
-                            <td className="whitespace-nowrap px-2 py-1.5">
-                              {paperId && (
-                                <button
-                                  onClick={(e) => {
-                                    setOrigin(e.currentTarget.getBoundingClientRect())
-                                    setViewing({ paperId, question: mainQuestion(r.question_id) })
-                                  }}
-                                  className="text-caption text-accent opacity-0
-                                             group-focus-within:opacity-100 group-hover:opacity-100"
-                                >
-                                  看题
-                                </button>
-                              )}
-                            </td>
+      <div className="flex items-start gap-x-14">
+        <div className="min-w-0 flex-1">
+          <Section title="错题" count={filtered.length}>
+            {groups.map(([key, rows]) => {
+              const lost = rows.reduce((s, [, r]) => s + (r.max_score - r.score), 0)
+              const open = openGroups.has(key)
+              const indices = rows.map(([i]) => i)
+              const allPicked = indices.every((i) => picked.has(i))
+              return (
+                <div key={key}>
+                  <div className={ROW}>
+                    <input
+                      type="checkbox"
+                      checked={allPicked}
+                      onChange={(e) => setGroup(indices, e.target.checked)}
+                      aria-label="全选这一组"
+                    />
+                    <button
+                      onClick={() => toggleGroup(key)}
+                      aria-expanded={open}
+                      className="flex h-full min-w-0 flex-1 items-center gap-4 text-left"
+                    >
+                      <span className="min-w-0 flex-1 truncate">{key}</span>
+                      <span className="shrink-0 text-caption text-muted">{rows.length} 题</span>
+                      <span className="w-16 shrink-0 text-right">丢 {lost} 分</span>
+                      <ChevronRight
+                        className={`size-4 shrink-0 text-faint transition-transform duration-150 ${
+                          open ? 'rotate-90' : ''
+                        }`}
+                        aria-hidden
+                      />
+                    </button>
+                  </div>
+                  {open && (
+                    <div className="pb-4 pl-6">
+                      <table className="w-full border-collapse text-body">
+                        <thead className="sr-only">
+                          <tr>
+                            <th />
+                            <th>题号</th>
+                            <th>得分</th>
+                            <th>{view === 'paper' ? 'Topic' : '卷号'}</th>
+                            <th>评语</th>
+                            <th>操作</th>
                           </tr>
-                        )
-                      })}
-                    </tbody>
-                  </table>
+                        </thead>
+                        <tbody>
+                          {rows.map(([i, r]) => {
+                            const paperId = papers.get(r.paper_id.toLowerCase())
+                            return (
+                              <tr key={i} className="group align-baseline hover:bg-raised">
+                                <td className="w-8 px-2 py-1.5">
+                                  <input
+                                    type="checkbox"
+                                    checked={picked.has(i)}
+                                    onChange={() => toggleRow(i)}
+                                  />
+                                </td>
+                                <td className="min-w-14 whitespace-nowrap px-2 py-1.5 tabular-nums">
+                                  {r.question_id}
+                                </td>
+                                <td className="min-w-14 whitespace-nowrap px-2 py-1.5 tabular-nums">
+                                  {r.score}/{r.max_score}
+                                </td>
+                                <td className="min-w-50 px-2 py-1.5 text-caption text-muted">
+                                  {view === 'paper' ? (
+                                    <TopicPicker record={r} onDone={load} />
+                                  ) : (
+                                    r.paper_id
+                                  )}
+                                </td>
+                                <td className="selectable w-full px-2 py-1.5 text-caption text-muted">
+                                  {r.comment}
+                                </td>
+                                <td className="whitespace-nowrap px-2 py-1.5">
+                                  {paperId && (
+                                    <button
+                                      onClick={(e) => {
+                                        setOrigin(e.currentTarget.getBoundingClientRect())
+                                        setViewing({ paperId, question: mainQuestion(r.question_id) })
+                                      }}
+                                      className="text-caption text-accent opacity-0
+                                                 group-focus-within:opacity-100 group-hover:opacity-100"
+                                    >
+                                      看题
+                                    </button>
+                                  )}
+                                </td>
+                              </tr>
+                            )
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-          )
-        })}
+              )
+            })}
+          </Section>
+        </div>
+
+        {topics.length > 1 && (
+          <div className="w-72 shrink-0">
+            <Section
+              title="Topic"
+              action={
+                keys.size > 0 && (
+                  <button
+                    onClick={() => setKeys(new Set())}
+                    className="text-caption text-muted hover:text-ink"
+                  >
+                    清除筛选
+                  </button>
+                )
+              }
+            >
+              {topics.map(([key, t]) => {
+                const on = keys.has(key)
+                return (
+                  <button
+                    key={key}
+                    onClick={() => toggleKey(key)}
+                    aria-pressed={on}
+                    className={`${ROW} ${on ? 'font-medium text-accent' : keys.size > 0 ? 'text-muted' : ''}`}
+                  >
+                    <span className="min-w-0 flex-1 truncate">{t.name}</span>
+                    <span className="shrink-0 text-caption text-faint">{t.subject}</span>
+                    <span className="w-5 shrink-0 text-right">{t.count}</span>
+                  </button>
+                )
+              })}
+            </Section>
+          </div>
+        )}
       </div>
 
       <Overlay open={viewing !== null} origin={origin} onClose={() => setViewing(null)}>

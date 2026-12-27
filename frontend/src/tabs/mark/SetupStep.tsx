@@ -4,6 +4,7 @@ import { PARSE_JOB, onJobEvent } from '../../lib/jobs'
 import { comparePaperIds, syllabusIdOf } from '../../lib/papers'
 import type { PaperRecord, PaperType } from '../../lib/types'
 import { Button } from '../../ui/Button'
+import { SegmentedStrip } from '../../ui/SegmentedStrip'
 import { Select } from '../../ui/Select'
 import { StepButton } from '../../ui/StepButton'
 import { TextInput } from '../../ui/TextInput'
@@ -15,32 +16,16 @@ import type { Analysis } from './types'
 
 type Source = 'downloaded' | 'upload'
 
-/** A labelled radio in one of the two rows at the top of the step. */
-function Radio<T extends string>({
-  name,
-  value,
-  current,
-  onChange,
-  label,
-}: {
-  name: string
-  value: T
-  current: T
-  onChange: (v: T) => void
-  label: string
-}) {
-  return (
-    <label className="flex items-center gap-1.5 text-body">
-      <input
-        type="radio"
-        name={name}
-        checked={current === value}
-        onChange={() => onChange(value)}
-      />
-      {label}
-    </label>
-  )
-}
+const SOURCES = [
+  { id: 'downloaded', label: '已下载的试卷' },
+  { id: 'upload', label: '上传 PDF' },
+] as const satisfies readonly { id: Source; label: string }[]
+
+const TYPES = [
+  { id: 'mcq', label: 'MCQ' },
+  { id: 'math', label: 'Structured / Math' },
+  { id: 'physics', label: 'Physics' },
+] as const satisfies readonly { id: PaperType; label: string }[]
 
 function fileName(path: string): string {
   return path.replace(/\\/g, '/').split('/').pop() ?? ''
@@ -202,26 +187,14 @@ export function SetupStep({
 
   return (
     <div className="space-y-5">
-      <div className="text-section font-semibold">选择试卷和答卷</div>
+      <div className="flex flex-wrap items-center gap-3">
+        <SegmentedStrip<Source> items={SOURCES} value={source} onChange={setSource} />
+        {known && recorded.type === null && (
+          <SegmentedStrip<PaperType> items={TYPES} value={paperType} onChange={setPaperType} />
+        )}
+      </div>
 
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center gap-5">
-          <Radio
-            name="ms-source"
-            value="downloaded"
-            current={source}
-            onChange={setSource}
-            label="已下载的试卷"
-          />
-          <Radio
-            name="ms-source"
-            value="upload"
-            current={source}
-            onChange={setSource}
-            label="上传 PDF"
-          />
-        </div>
-
+      <div className="flex flex-wrap items-end gap-2">
         {source === 'downloaded' ? (
           unread ? (
             <div className="text-body text-bad">{unread}</div>
@@ -230,9 +203,9 @@ export function SetupStep({
               已下载的试卷里没有带 Mark Scheme 的
             </div>
           ) : (
-            <div className="flex items-end gap-3">
+            <div className="flex min-w-0 flex-1 items-end gap-2">
               <Select
-                className="w-40 shrink-0"
+                className="w-32 shrink-0"
                 label="科目代码"
                 value={syllabus || codes[0]}
                 onChange={(v) => {
@@ -251,7 +224,7 @@ export function SetupStep({
             </div>
           )
         ) : (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
             <Button onClick={() => pick(setUploadPath)}>
               选择 MS PDF
             </Button>
@@ -261,46 +234,22 @@ export function SetupStep({
           </div>
         )}
 
-        {known && recorded.type === null && (
-          <div className="flex flex-wrap items-center gap-5">
-            <Radio
-              name="paper-type"
-              value="mcq"
-              current={paperType}
-              onChange={setPaperType}
-              label="MCQ"
-            />
-            <Radio
-              name="paper-type"
-              value="math"
-              current={paperType}
-              onChange={setPaperType}
-              label="Structured / Math"
-            />
-            <Radio
-              name="paper-type"
-              value="physics"
-              current={paperType}
-              onChange={setPaperType}
-              label="Physics"
-            />
-          </div>
-        )}
-
         {!isMcq && (
-          <label className="block w-50">
+          <label className="block w-28 shrink-0">
             <span className="block text-caption text-muted">MS 起始页</span>
             <TextInput
               value={startPage}
               onChange={setStartPage}
               placeholder="自动"
               inputMode="numeric"
-              className="mt-1 w-full"
+              className="mt-1 w-full py-1!"
             />
           </label>
         )}
+      </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="space-y-5 border-t border-hairline pt-5">
+        <div className="flex flex-wrap items-center gap-3">
           <Button onClick={() => pick(setAnswerPath)}>
             {isMcq ? '选择批注过的 QP' : '选择答卷 PDF'}
           </Button>

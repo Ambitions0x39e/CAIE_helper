@@ -1,5 +1,5 @@
 import { Hash, Pencil, X } from 'lucide-react'
-import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../lib/bridge'
 import { type Intent, read as stored, write } from '../../lib/commands'
 import { keep } from '../../lib/kept'
@@ -13,6 +13,8 @@ import { Button } from '../../ui/Button'
 import { Donut } from '../../ui/Donut'
 import { Overlay } from '../../ui/Overlay'
 import { openPreview } from '../../ui/PdfPreview'
+import { COLUMN, LINE, LINE_ACTION, ROW } from '../../ui/row'
+import { Section } from '../../ui/Section'
 import { notify } from '../../ui/Toast'
 import { why } from '../mark/run'
 import { handBack } from '../practice/Exports'
@@ -28,45 +30,10 @@ const HIDDEN_KEY = 'cie.overview.hiddenExports'
 const WIDE = { flex: '2 1 32rem' }
 const NARROW = { flex: '1 1 18rem' }
 
-/** A line of a list, ruled off from the one above. The hover fill reaches past
- * the text on both sides, so the text itself stays on the page's edge. */
-const LINE = 'relative isolate flex w-full items-center border-t border-hairline text-left tabular-nums'
-const ROW =
-  `${LINE} h-9 gap-4 before:absolute before:-inset-x-3 before:inset-y-0 before:-z-10 ` +
-  'before:rounded-ui before:transition-colors enabled:hover:before:bg-raised'
-
-/** A column of figures; the headings above share the width. */
-const COLUMN = 'w-14 shrink-0 text-right'
-
 /** The two ways a score gets in. */
 const ACTION = 'flex h-11 items-center gap-2 px-5! text-subhead! font-medium'
 
 const monthDay = (iso: string) => localDay(iso).slice(5)
-
-function Section({
-  title,
-  count,
-  action,
-  children,
-}: {
-  title: string
-  count?: number
-  action?: ReactNode
-  children: ReactNode
-}) {
-  return (
-    <section>
-      <div className="flex h-8 items-baseline gap-2">
-        <h2 className="text-subhead font-semibold">{title}</h2>
-        {count !== undefined && (
-          <span className="text-caption text-faint tabular-nums">{count}</span>
-        )}
-        {action && <div className="ml-auto">{action}</div>}
-      </div>
-      {children}
-    </section>
-  )
-}
 
 function More({ onClick }: { onClick: () => void }) {
   return (
@@ -297,7 +264,7 @@ export function OverviewTab({ navigate }: { navigate: (intent: Intent) => void }
                     </div>
                     <button
                       onClick={() => handBack(r, navigate)}
-                      className="shrink-0 rounded-ui px-2.5 py-1 font-medium text-accent hover:bg-raised"
+                      className={`${LINE_ACTION} text-accent`}
                     >
                       交回批改
                     </button>

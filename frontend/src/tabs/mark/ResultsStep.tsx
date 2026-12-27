@@ -14,7 +14,7 @@ import {
   paperOf,
   questionOf,
   resultKey,
-  scoreBand,
+  scoreTone,
 } from './cells'
 import { ErrorSelect, Marks, TopicSelect } from './Marking'
 import { type Run, getSnapshot, patch, recorded, retry, why } from './run'
@@ -155,9 +155,9 @@ export function ResultsStep({ run }: { run: Run }) {
       )}
 
       {papers.map((paper) => (
-        <div key={paper} className="space-y-3 border-t border-hairline pt-5">
-          {!whole && <div className="text-section font-semibold tabular-nums">{paper}</div>}
-          <div className="grid gap-2.5" style={{ gridTemplateColumns: GRID_COLS }}>
+        <div key={paper} className="space-y-2">
+          {!whole && <div className="text-subhead font-semibold tabular-nums">{paper}</div>}
+          <div className="grid gap-x-5" style={{ gridTemplateColumns: GRID_COLS }}>
             {order
               .filter((k) => paperOf(k) === paper)
               .map((k) => {
@@ -171,19 +171,19 @@ export function ResultsStep({ run }: { run: Run }) {
                     key={k}
                     onClick={() => r && setOpen(k)}
                     disabled={!r}
-                    className={`flex ${CELL_H} flex-col items-center justify-center gap-0.5 rounded-ui
-                                ${scoreBand(got, maxOf(k))}`}
+                    className={`flex ${CELL_H} min-w-0 flex-col items-start border-t border-hairline pt-2
+                                text-left transition-colors enabled:hover:border-accent`}
                   >
-                    <span>{questionOf(k)}</span>
+                    <span className="text-caption text-muted">{questionOf(k)}</span>
                     <span
-                      className={`text-section font-semibold tabular-nums ${
-                        r ? '' : grading ? 'text-muted' : 'text-bad'
+                      className={`text-section font-medium tabular-nums ${
+                        r || grading ? scoreTone(got, maxOf(k)) : 'text-bad'
                       }`}
                     >
                       {value}
                     </span>
                     {r && topicsOf(r.paper_id) && got !== null && got < r.max && (
-                      <span className="max-w-full truncate px-2 text-caption text-muted">
+                      <span className="max-w-full truncate text-caption text-faint">
                         {topicName(r)}
                       </span>
                     )}

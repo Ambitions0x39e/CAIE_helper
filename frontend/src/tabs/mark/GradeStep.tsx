@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Button } from '../../ui/Button'
+import { LINE_ACTION } from '../../ui/row'
 import { GRID_COLS, compareQuestionIds } from './cells'
 import type { Analysis } from './types'
 
@@ -36,20 +37,25 @@ export function GradeStep({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap items-baseline gap-x-2 tabular-nums">
-          <span className="text-section font-semibold">{analysis.paper_id}</span>
+          <span className="text-section font-medium">{analysis.paper_id}</span>
           <span className="text-caption text-muted">
-            共 {questionIds.length} 题 · 满分 {analysis.total_marks} · 已定位{' '}
-            {matchedCount}/{questionIds.length}
-            {analysis.total_pages ? ` · 答卷 ${analysis.total_pages} 页` : ''}
+            {questionIds.length} 题，满分 {analysis.total_marks}，已定位 {matchedCount}/
+            {questionIds.length}
+            {analysis.total_pages ? `，答卷 ${analysis.total_pages} 页` : ''}
           </span>
         </div>
-        <div className="ml-auto flex gap-2">
-          <Button onClick={() => setPicked(new Set(questionIds))}>全选</Button>
-          <Button onClick={() => setPicked(new Set())}>清空</Button>
+        <div className="ml-auto flex items-center gap-1 text-muted">
+          <button onClick={() => setPicked(new Set(questionIds))} className={LINE_ACTION}>
+            全选
+          </button>
+          <button onClick={() => setPicked(new Set())} className={LINE_ACTION}>
+            清空
+          </button>
           <Button
             tone="accent"
             onClick={() => onStart(questionIds.filter((q) => picked.has(q)))}
             disabled={busy || picked.size === 0}
+            className="ml-2"
           >
             开始批改
           </Button>
@@ -57,7 +63,7 @@ export function GradeStep({
       </div>
 
       <div
-        className="grid gap-x-2.5 gap-y-2 border-t border-hairline pt-5"
+        className="grid gap-x-5 gap-y-2.5 border-t border-hairline pt-5"
         style={{ gridTemplateColumns: GRID_COLS }}
       >
         {questionIds.map((q) => (

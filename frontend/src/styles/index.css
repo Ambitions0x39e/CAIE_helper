@@ -42,6 +42,11 @@ body {
   box-shadow: none;
 }
 
+/* Ticks and radios in the app's accent; the browser's own is a bright blue. */
+input {
+  accent-color: var(--ui-accent);
+}
+
 /* Body copy opts back in. Everything else stays unselectable via the window's
    text_select=False. */
 .selectable {

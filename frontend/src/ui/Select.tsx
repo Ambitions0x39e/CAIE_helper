@@ -77,7 +77,7 @@ export function Select({
                       hover:border-hairline-strong ${label ? 'mt-1' : ''}`}
           style={{ padding: PAD, transitionDuration: 'var(--dur-fast)' }}
         >
-          <span className="min-w-0 flex-1 truncate text-left">
+          <span className="min-h-lh min-w-0 flex-1 truncate text-left">
             <RS.Value placeholder={placeholder} />
           </span>
           <RS.Icon asChild>
