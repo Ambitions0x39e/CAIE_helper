@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import io
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from fpdf import FPDF
@@ -26,6 +27,9 @@ from core.models import (
 )
 from modules.marking.sheet import ForeignPaper, pages_by_question, sheet_from_export
 from modules.question_pdf import Band, QuestionCrop, compose_pdf
+
+if TYPE_CHECKING:
+    from app_web.api import Api
 
 _ID = "20261009-220129-practice"
 _P1 = "9231_s25_qp_31"
@@ -277,10 +281,9 @@ def test_a_handed_back_practice_set_is_graded_and_confirmed(
     assert saved == [f"{_ID}-answers.pdf"]
 
 
-def test_a_page_left_out_of_the_handback_makes_it_partial(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Compared with the snapshot, not with what came back."""
+@pytest.fixture
+def api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Api:
+    """The export on record; jobs run inline, every part graded 1 of 3."""
     from app_web.api import Api
     from core.settings import GraderConfig
     from core.storage import AttemptStore, ExportStore, MistakeStore, SittingStore
@@ -307,11 +310,50 @@ def test_a_page_left_out_of_the_handback_makes_it_partial(
             for i in sheet.items
         ],
     ))
+    return api
 
+
+def test_a_page_left_out_of_the_handback_makes_it_partial(
+    api: Api, tmp_path: Path,
+) -> None:
+    """Compared with the snapshot, not with what came back."""
     api.start_handback(_ID, _write(tmp_path, _rebuild(_blank(tmp_path), [0, 1])))
     assert api.confirm_results("")["success"] is True
 
     assert api.sittings()[0]["missing"] == [f"{_P2}:Q6a", f"{_P2}:Q6b"]
+
+
+def test_handing_back_the_rest_grades_only_the_rest(
+    api: Api, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Into the sitting that lacks it. A question nobody asked for is not
+    reported as skipped when its pages are not there."""
+    events: list[dict[str, object]] = []
+    monkeypatch.setattr("app_web.api.push", events.append)
+    api.start_handback(_ID, _write(tmp_path, _rebuild(_blank(tmp_path), [0, 1])))
+    first = api.confirm_results("")["sitting_id"]
+    only_p2 = _write(tmp_path, _rebuild(_blank(tmp_path), [2]))
+
+    api.start_handback(_ID, only_p2, first, [f"{_P2}:Q6b"])
+
+    announced = [e for e in events if e["type"] == "sheet"][-1]
+    assert (announced["queue"], announced["skipped"]) == ([f"{_P2}:Q6b"], [])
+    assert api.confirm_results("")["sitting_id"] == first
+    [sitting] = api.sittings()
+    assert sitting["missing"] == [f"{_P2}:Q6a"]
+
+
+def test_a_handback_is_not_written_into_another_exports_sitting(
+    api: Api, tmp_path: Path,
+) -> None:
+    other = api.record_score(_P1, 45, 60, "2026-10-01")["sitting_id"]
+    [before] = api.sittings()
+
+    api.start_handback(_ID, _write(tmp_path, _blank(tmp_path)), other)
+    assert api.confirm_results("")["sitting_id"] != other
+
+    after = {s["sitting_id"]: s for s in api.sittings()}
+    assert len(after) == 2 and after[other] == before
 
 
 def test_a_foreign_paper_is_named(

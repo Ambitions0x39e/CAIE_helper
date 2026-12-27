@@ -38,7 +38,9 @@ def attempts_from_results(
     ``scores`` is the user's per-question override, preferred over the
     model's mark as in ``mistakes_from_results``. Both error types are
     dropped at full marks — a question adjusted up to full lost nothing to
-    classify, and keeping the model's would read as a correction.
+    classify, and keeping the model's would read as a correction. ``marks``
+    are always the model's own, so an overridden score need not equal their
+    sum.
     """
     topics = topics or {}
     scores = scores or {}
@@ -62,6 +64,8 @@ def attempts_from_results(
                 score=score,
                 max_score=float(result.max),
                 timestamp=timestamp,
+                comment=result.comment,
+                marks=result.marks,
             )
         )
     return records

@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from core.models import AttemptRecord
+from core.models import AttemptRecord, MarkDetail
 from core.storage import AttemptStore
 from modules.marking.attempts import attempts_from_results
 from modules.marking.grader import QuestionResult
@@ -101,6 +101,30 @@ def test_a_correction_is_recorded_beside_what_the_model_said() -> None:
         (r.topic_id, r.model_topic_id, r.error_type, r.model_error_type)
         for r in rows
     ] == [("5", "7", "misread", "slip"), ("7", "7", "concept", "concept")]
+
+
+def test_an_attempt_carries_the_graders_reasons() -> None:
+    """The marking points stay the grader's own where the student changed the
+    score: they say why it gave what it gave."""
+    results = [
+        QuestionResult(
+            question=q, total=1, max=2, comment="符号错了",
+            marks=[
+                MarkDetail(code="M1", awarded=True, reason="方法对"),
+                MarkDetail(code="A1", awarded=False, reason="差一个负号"),
+            ],
+        )
+        for q in ("1", "2")
+    ]
+
+    rows = attempts_from_results(
+        results, paper_id="9701_s25_qp_22", scores={"2": 2}, timestamp=_TS,
+    )
+
+    assert [r.score for r in rows] == [1.0, 2.0]
+    assert [(r.comment, r.marks) for r in rows] == [
+        (r.comment, r.marks) for r in results
+    ]
 
 
 def test_without_model_results_the_run_counts_as_uncorrected() -> None:

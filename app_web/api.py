@@ -189,7 +189,8 @@ class _Run:
     #: Every (paper, question) there is to grade, in question order.
     expected: list[tuple[str, str]]
     results: list[QuestionResult] = field(default_factory=list)
-    #: The sitting it was recorded in; recording it again goes there too.
+    #: The sitting it is recorded into: the one it was started from, or the
+    #: one its first confirm made. None until there is one.
     sitting_id: str | None = None
 
 
@@ -843,8 +844,17 @@ class Api:
         """The current analysis, so a reload does not lose it."""
         return self._analysis_payload()
 
-    def start_grading(self, question_ids: list[str]) -> Payload:
-        """Grade the listed questions, pushing each result as it lands."""
+    def _sitting_of(self, source: str, sitting_id: str | None) -> str | None:
+        """*sitting_id* if it is a sitting of *source*, else None: a score goes
+        into the sitting it was started from, never into another paper's."""
+        sitting = self._sittings.get(sitting_id) if sitting_id else None
+        return sitting_id if sitting and sitting.source == source else None
+
+    def start_grading(
+        self, question_ids: list[str], sitting_id: str | None = None,
+    ) -> Payload:
+        """Grade the listed questions, pushing each result as it lands.
+        Confirming them writes into *sitting_id*, if that is this paper's."""
         a = self._analysis
         if a is None:
             return {"success": False, "error": "还没有解析结果"}
@@ -896,15 +906,46 @@ class Api:
         )
 
         def work() -> None:
+            run.sitting_id = self._sitting_of(a.paper_id, sitting_id)
             self._announce(run)
-            self._grade(config, run)
+            self._grade(config, run, sheet)
 
         return start("批改", work)
 
-    def start_handback(self, export_id: str, pdf_path: str) -> Payload:
+    def retry_grading(self, keys: list[str]) -> Payload:
+        """Grade the listed questions of the last run again, each named
+        ``"<paper_id>:<question>"``, and put what comes back into that run."""
+        # Read once: the results belong to this run, whichever is current by
+        # the time they arrive.
+        run = self._run
+        if run is None:
+            return {"success": False, "error": "没有可重批的批改结果"}
+        items = [
+            i for i in run.sheet.items if f"{i.paper_id}:{i.question_id}" in keys
+        ]
+        if not items:
+            return {"success": False, "error": "没有可重批的题"}
+        config = GraderConfig.try_load()
+        if config is None:
+            return {
+                "success": False,
+                "error": "还没有配置 Grader API，先去【设置】填。",
+            }
+        sheet = run.sheet.model_copy(update={"items": items})
+        return start("批改", lambda: self._grade(config, run, sheet))
+
+    def start_handback(
+        self,
+        export_id: str,
+        pdf_path: str,
+        sitting_id: str | None = None,
+        only: list[str] | None = None,
+    ) -> Payload:
         """Grade an export handed back: its pages are matched to questions by
         their footer markers, and every question is graded against the
-        export's snapshot."""
+        export's snapshot. ``only`` names the ones to grade,
+        ``"<paper_id>:<question>"``. Confirming them writes into *sitting_id*,
+        if that is this export's."""
         config = GraderConfig.try_load()
         if config is None:
             return {
@@ -919,7 +960,7 @@ class Api:
 
         def work() -> None:
             try:
-                handback = sheet_from_export(manifest, pdf_path)
+                handback = sheet_from_export(manifest, pdf_path, only)
             except ForeignPaper as exc:
                 raise ValueError("这份 PDF 不是这次导出的") from exc
             skipped = [
@@ -938,9 +979,10 @@ class Api:
                     for pid, paper in manifest.papers.items()
                     for q in (paper.ms or {})
                 ],
+                sitting_id=self._sitting_of(export_id, sitting_id),
             )
             self._announce(run, topics, skipped)
-            self._grade(config, run)
+            self._grade(config, run, handback.sheet)
 
         return start("批改", work)
 
@@ -971,10 +1013,13 @@ class Api:
             "skipped": skipped or [],
         })
 
-    def _grade(self, config: GraderConfig, run: _Run) -> None:
+    def _grade(self, config: GraderConfig, run: _Run, sheet: Sheet) -> None:
+        """Grade *sheet* — all of *run*'s or some of its items — and merge the
+        results into *run*, in question order. A question that failed keeps
+        the result it already had, if any."""
         outcome = grade_sheet(
             config=config,
-            sheet=run.sheet,
+            sheet=sheet,
             paper_configs=run.paper_configs,
             topics_of=run.topics_of,
             renderer=LocalRenderer(),
@@ -985,10 +1030,17 @@ class Api:
                 {"type": "result", "result": r.model_dump(mode="json")},
             ),
         )
-        run.results = outcome.results
+        by_key = {
+            (r.paper_id, r.question): r for r in [*run.results, *outcome.results]
+        }
+        # A new list, not an edit of the old one: a confirm may be reading it.
+        run.results = [
+            by_key[key] for i in run.sheet.items
+            if (key := (i.paper_id, i.question_id)) in by_key
+        ]
         push({
             "type": "graded",
-            "results": [r.model_dump(mode="json") for r in outcome.results],
+            "results": [r.model_dump(mode="json") for r in run.results],
             "failures": [
                 {"paper_id": f.paper_id, "question": f.question, "error": f.error}
                 for f in outcome.failures
@@ -1064,11 +1116,15 @@ class Api:
         }
 
     def confirm_mcq(
-        self, paper_id: str, manual: dict[str, str] | None = None,
+        self,
+        paper_id: str,
+        manual: dict[str, str] | None = None,
+        sitting_id: str | None = None,
     ) -> Payload:
         """Record an MCQ paper's score. No question rows: a wrong tick carries no
         mark scheme to explain it, so there is nothing to file under a topic.
-        One answer paper confirmed again corrects the sitting it made."""
+        It goes into *sitting_id*, if that is this paper's, else a new sitting;
+        one answer paper confirmed again corrects the sitting it went into."""
         a = self._analysis
         if a is None:
             return {"success": False, "error": "还没有解析答案键"}
@@ -1083,7 +1139,9 @@ class Api:
                 )
                 sitting = record_total(
                     self._book(), **entry.model_dump(), done_at=_now(),
-                    answer_path=a.mcq_answer_path, sitting_id=a.mcq_sitting,
+                    answer_path=a.mcq_answer_path,
+                    sitting_id=a.mcq_sitting
+                    or self._sitting_of(entry.paper_id, sitting_id),
                 )
             except _REFUSED as exc:
                 return _invalid(exc)

@@ -552,6 +552,216 @@ def test_grading_starts_a_run_of_its_own(api: Api, monkeypatch) -> None:
     ] * 2
 
 
+# -- grading again -----------------------------------------------------------
+
+
+class _Model:
+    """Stands in for the grader's model: one mark for every question, except
+    those in ``failing``, which raise. ``asked`` is every call it got."""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+        self.failing: set[str] = set()
+        self.events: list[dict[str, object]] = []
+
+    def __call__(self, *, question_id: str, **_: object) -> str:
+        self.asked.append(question_id)
+        if question_id in self.failing:
+            raise RuntimeError("模型没有回答")
+        return json.dumps({
+            "question": question_id, "max": 1,
+            "marks": [{"code": "B1", "awarded": True, "reason": "对"}],
+        })
+
+    def of_type(self, kind: str) -> list[dict[str, object]]:
+        return [e for e in self.events if e["type"] == kind]
+
+
+class _Renderer:
+    def render_pages(self, *_: object) -> list[bytes]:
+        return [b"png"]
+
+
+_SIX = [f"Q{n}" for n in range(1, 7)]
+
+
+@pytest.fixture
+def model(api: Api, monkeypatch) -> _Model:
+    """A six-question paper parsed, its jobs run inline."""
+    from core.settings import GraderConfig
+
+    m = _Model()
+    monkeypatch.setattr(GraderConfig, "try_load", lambda: GraderConfig(api_key="k"))
+    monkeypatch.setattr(
+        "app_web.api.start", lambda _n, work: work() or {"success": True},
+    )
+    monkeypatch.setattr("app_web.api.push", m.events.append)
+    monkeypatch.setattr("app_web.api.LocalRenderer", _Renderer)
+    monkeypatch.setattr("app_web.api.load_syllabus", lambda _: None)
+    monkeypatch.setattr("app_web.api.fetch_syllabus", lambda _: None)
+    monkeypatch.setattr(
+        "app_web.api.collect_page_assignments", lambda _: dict.fromkeys(_SIX, [1]),
+    )
+    monkeypatch.setattr("modules.marking.sheet.grade_question", m)
+    api._analysis = _Analysis(
+        _config("9701/22/M/J/25", dict.fromkeys(_SIX, "B1")), None,
+        PaperType.PHYSICS, "answers.pdf",
+    )
+    return m
+
+
+def _graded(run: _Run | None) -> list[str]:
+    assert run is not None
+    return [r.question for r in run.results]
+
+
+def test_retrying_asks_only_for_the_failed_question(api: Api, model: _Model) -> None:
+    model.failing = {"Q2"}
+    api.start_grading(_SIX)
+    assert _graded(api._run) == ["Q1", "Q3", "Q4", "Q5", "Q6"]
+    [first] = model.of_type("graded")
+    assert [f["question"] for f in first["failures"]] == ["Q2"]
+
+    model.failing = set()
+    assert api.retry_grading([f"{_PAPER}:Q2"]) == {"success": True}
+
+    assert len(model.asked) == 7 and model.asked[-1] == "Q2"
+    assert _graded(api._run) == _SIX
+    assert len(model.of_type("sheet")) == 1
+    last = model.of_type("graded")[-1]
+    assert [r["question"] for r in last["results"]] == _SIX
+    assert last["failures"] == []
+
+
+def test_a_retry_that_fails_can_be_tried_again(api: Api, model: _Model) -> None:
+    model.failing = {"Q2", "Q5"}
+    api.start_grading(_SIX)
+    failed = [f"{_PAPER}:Q2", f"{_PAPER}:Q5"]
+
+    model.failing = {"Q5"}
+    api.retry_grading(failed)
+    assert _graded(api._run) == ["Q1", "Q2", "Q3", "Q4", "Q6"]
+
+    # A question that has a result keeps it when grading it again fails.
+    model.failing = {"Q2"}
+    api.retry_grading(failed)
+    assert _graded(api._run) == _SIX
+
+
+def test_retry_then_record_goes_into_the_same_sitting(
+    api: Api, model: _Model,
+) -> None:
+    model.failing = {"Q2"}
+    api.start_grading(_SIX)
+    changed = {f"{_PAPER}:Q1": 0}
+    a = api.confirm_results(_PAPER, overrides=changed)
+    assert api.sittings()[0]["missing"] == [f"{_PAPER}:Q2"]
+
+    model.failing = set()
+    api.retry_grading([f"{_PAPER}:Q2"])
+    b = api.confirm_results(_PAPER, overrides=changed)
+
+    assert a["sitting_id"] == b["sitting_id"]
+    [sitting] = api.sittings()
+    assert sitting["missing"] == []
+    assert (sitting["score_raw"], sitting["score_total"]) == (5, 6)
+    rows = api._attempts.load_all()
+    assert [(r.question_id, r.score) for r in rows] == [
+        ("Q1", 0), *((q, 1) for q in _SIX[1:]),
+    ]
+    assert rows[0].marks[0].reason == "对"
+
+
+def test_retry_without_a_run_is_a_result(api: Api) -> None:
+    out = api.retry_grading([f"{_PAPER}:Q2"])
+    assert out["success"] is False and out["error"]
+
+
+def test_retrying_a_question_the_run_does_not_have_is_a_result(
+    api: Api, model: _Model,
+) -> None:
+    api.start_grading(["Q1"])
+    out = api.retry_grading([f"{_PAPER}:Q2"])
+    assert out["success"] is False and out["error"]
+    assert model.asked == ["Q1"]
+
+
+def test_a_retry_waits_for_the_running_job(
+    api: Api, model: _Model, monkeypatch,
+) -> None:
+    from app_web import jobs
+
+    api.start_grading(_SIX)
+    monkeypatch.setattr("app_web.api.start", jobs.start)
+    monkeypatch.setattr(jobs, "_running", "批改")
+
+    assert api.retry_grading([f"{_PAPER}:Q2"]) == {
+        "success": False, "error": "批改 还在进行中，请稍候",
+    }
+    assert len(model.asked) == 6
+
+
+def test_a_late_result_stays_in_its_own_run(
+    api: Api, model: _Model, monkeypatch,
+) -> None:
+    model.failing = {"Q2"}
+    api.start_grading(_SIX)
+    old = api._run
+    new = _Run(
+        sheet=Sheet(kind="paper", pdf_path="next.pdf", items=[]), paper_configs={},
+        topics_of=lambda _: None, title="", expected=[],
+    )
+
+    def replaced(**kwargs) -> str:
+        api._run = new
+        model.failing = set()
+        return model(**kwargs)
+
+    monkeypatch.setattr("modules.marking.sheet.grade_question", replaced)
+    api.retry_grading([f"{_PAPER}:Q2"])
+
+    assert (_graded(old), _graded(new)) == (_SIX, [])
+
+
+def test_grading_from_a_sitting_writes_into_it(api: Api, model: _Model) -> None:
+    api.start_grading(["Q1"])
+    s = api.confirm_results(_PAPER)["sitting_id"]
+
+    api.start_grading(["Q2"], sitting_id=s)
+    assert api.confirm_results(_PAPER)["sitting_id"] == s
+
+    [sitting] = api.sittings()
+    assert sitting["missing"] == [f"{_PAPER}:{q}" for q in _SIX[2:]]
+    assert [a.question_id for a in api._attempts.load_all()] == ["Q1", "Q2"]
+
+
+def test_another_papers_sitting_is_not_written_into(
+    api: Api, model: _Model,
+) -> None:
+    other = api.record_score("9702_s25_qp_21", 45, 60, "2026-10-01")["sitting_id"]
+    [before] = api.sittings()
+
+    api.start_grading(["Q2"], sitting_id=other)
+    assert api.confirm_results(_PAPER)["sitting_id"] != other
+
+    after = {s["sitting_id"]: s for s in api.sittings()}
+    assert len(after) == 2 and after[other] == before
+
+
+def test_a_sitting_deleted_before_the_confirm_is_a_new_one(
+    api: Api, model: _Model,
+) -> None:
+    api.start_grading(["Q1"])
+    s = api.confirm_results(_PAPER)["sitting_id"]
+    api.start_grading(["Q2"], sitting_id=s)
+    api._sittings.delete(s)
+
+    out = api.confirm_results(_PAPER)
+
+    [sitting] = api.sittings()
+    assert out["sitting_id"] == sitting["sitting_id"] != s
+
+
 # -- typed scores ------------------------------------------------------------
 
 
@@ -652,6 +862,34 @@ def test_another_answer_paper_or_mark_scheme_is_another_sitting(mcq: Api) -> Non
     mcq.start_mcq_detection("second.pdf")
     mcq.confirm_mcq("9702_s25_qp_11")
     assert len(mcq.sittings()) == 3
+
+
+def test_an_mcq_paper_opened_from_a_sitting_writes_into_it(mcq: Api) -> None:
+    paper = "9702_s25_qp_11"
+    s, later = (
+        mcq.record_score(paper, 0, 2, day)["sitting_id"]
+        for day in ("2026-10-01", "2026-10-02")
+    )
+    mcq.start_mcq_detection("ticked.pdf")
+
+    assert mcq.confirm_mcq(paper, None, s)["sitting_id"] == s
+    # The score is in a sitting by now: the next click corrects that one.
+    assert mcq.confirm_mcq(paper, {"Q2": "B"}, later)["sitting_id"] == s
+
+    assert {x["sitting_id"]: x["score_raw"] for x in mcq.sittings()} == {
+        s: 2, later: 0,
+    }
+
+
+def test_an_mcq_score_does_not_go_into_another_papers_sitting(mcq: Api) -> None:
+    other = mcq.record_score("9702_s25_qp_12", 30, 40, "2026-10-01")["sitting_id"]
+    [before] = mcq.sittings()
+    mcq.start_mcq_detection("ticked.pdf")
+
+    assert mcq.confirm_mcq("9702_s25_qp_11", None, other)["sitting_id"] != other
+
+    after = {s["sitting_id"]: s for s in mcq.sittings()}
+    assert len(after) == 2 and after[other] == before
 
 
 def test_the_last_papers_ticks_do_not_score_this_one(mcq: Api) -> None:

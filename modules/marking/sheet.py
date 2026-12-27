@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 import re
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
@@ -262,7 +262,9 @@ class HandBack:
     skipped: list[tuple[str, str, str]]
 
 
-def sheet_from_export(manifest: ExportManifest, pdf_path: str) -> HandBack:
+def sheet_from_export(
+    manifest: ExportManifest, pdf_path: str, only: Collection[str] | None = None,
+) -> HandBack:
     """The answers in *pdf_path* as a sheet, graded against the export's
     snapshot.
 
@@ -270,6 +272,9 @@ def sheet_from_export(manifest: ExportManifest, pdf_path: str) -> HandBack:
     question's pages. A question is skipped with its reason when no page was
     found for it, or its paper went out with no mark scheme or no grading
     type.
+
+    ``only`` keeps the parts it names, ``"<paper_id>:<part>"``; a main
+    question with none of them is neither graded nor reported as skipped.
 
     Raises:
         ForeignPaper: the PDF is another export's.
@@ -281,8 +286,14 @@ def sheet_from_export(manifest: ExportManifest, pdf_path: str) -> HandBack:
     items: list[SheetItem] = []
     configs: dict[str, tuple[PaperConfig, PaperType]] = {}
     skipped: list[tuple[str, str, str]] = []
+    wanted = None if only is None else {
+        (pid, main_question_id(part))
+        for pid, _, part in (key.partition(":") for key in only)
+    }
     for question in manifest.questions:
         pid, main = question.paper_id, question.question_id
+        if wanted is not None and (pid, main) not in wanted:
+            continue
         paper = manifest.papers.get(pid)
         on = pages.get((pid, main))
         if not on:
@@ -313,7 +324,10 @@ def sheet_from_export(manifest: ExportManifest, pdf_path: str) -> HandBack:
                 ),
                 paper.paper_type,
             )
-        items += [SheetItem(paper_id=pid, question_id=qid, pages=on) for qid in parts]
+        items += [
+            SheetItem(paper_id=pid, question_id=qid, pages=on)
+            for qid in parts if only is None or f"{pid}:{qid}" in only
+        ]
     sheet = Sheet(
         kind=manifest.kind, export_id=manifest.export_id,
         pdf_path=pdf_path, items=items,
